@@ -1,0 +1,45 @@
+name: IFJ26 CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build-and-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc clang clang-format cppcheck valgrind
+
+      - name: Check formatting (clang-format)
+        run: |
+          clang-format --dry-run --Werror src/*.c src/*.h
+
+      - name: Static analysis (cppcheck)
+        run: |
+          cppcheck --enable=warning,performance,portability --error-exitcode=1 src/
+
+      - name: Build with GCC
+        run: |
+          make clean
+          make CC=gcc
+
+      - name: Build with Clang
+        run: |
+          make clean
+          make CC=clang
+
+      - name: Check LF line endings in required files
+        run: |
+          if file rozdeleni rozsireni | grep -q "CRLF"; then
+            echo "Chyba: Súbory rozdeleni alebo rozsireni obsahujú CRLF!"
+            exit 1
+          fi

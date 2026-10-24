@@ -1,0 +1,34 @@
+# Preložené objekty a binárky
+*.o
+*.d
+*.a
+*.so
+*.out
+*.exe
+ifj26_compiler
+
+# Build adresáre
+build/
+bin/
+
+# Dokumentácia
+*.aux
+*.log
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# OS a IDE špecifické súbory
+.DS_Store
+__MACOSX/
+.vscode/
+.idea/
+*.swp
+*~
+compile_commands.json
+
+# Testovacie výstupy
+tests/out/
+*.tmp
+vgcore.*

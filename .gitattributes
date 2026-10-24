@@ -1,0 +1,7 @@
+* text=auto eol=lf
+rozdeleni text eol=lf
+rozsireni text eol=lf
+*.scala text eol=lf
+*.ifj text eol=lf
+*.code text eol=lf
+*.sh text eol=lf

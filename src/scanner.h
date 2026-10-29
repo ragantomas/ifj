@@ -3,7 +3,7 @@
  * @brief Lexikalni analyzator pro IFJ26
  *
  * Projekt: Implementace prekladace imperativniho jazyka IFJ26
- * Autor: xnaumem00
+ * Autor: xnaumem00 (Mariia Naumenko)
  */
 
 #ifndef SCANNER_H

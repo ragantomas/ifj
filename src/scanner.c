@@ -1,10 +1,9 @@
 /**
  * @file scanner.c
- * @brief Lexikální analyzátor pro jazyk IFJ26
+ * @brief Lexikalni analyzator pro IFJ26
  *
- * Projekt: Implementace překladače imperativního jazyka IFJ26
- * Autoři:
- *   - xnaumem00 (Mariia Naumenko)
+ * Projekt: Implementace prekladace imperativniho jazyka IFJ26
+ * Autor: xnaumem00 (Mariia Naumenko)
  */
 
 #include "scanner.h"
@@ -26,6 +25,7 @@ static bool dstr_init(DynamicString *s) {
     s->length = 0;
     s->str = malloc(s->capacity);
     if (!s->str) return false;
+
     s->str[0] = '\0';
     return true;
 }
@@ -35,8 +35,10 @@ static bool dstr_add_char(DynamicString *s, char c) {
         s->capacity *= 2;
         char *new_str = realloc(s->str, s->capacity);
         if (!new_str) return false;
+
         s->str = new_str;
     }
+
     s->str[s->length++] = c;
     s->str[s->length] = '\0';
     return true;
@@ -55,7 +57,6 @@ Token get_next_token(void) {
     Token token;
     token.attr.str_val = NULL;
     token.line = current_line;
-
     int c;
 
     while (1) {
@@ -69,16 +70,128 @@ Token get_next_token(void) {
             continue;
         }
 
+        // Komentare
+        if (c == '/') {
+            int next = getchar();
+
+            if (next == '/') {
+                // Radkovy komentar: preskoci az do konce radku
+                while ((c = getchar()) != EOF && c != '\n')
+                    ;
+
+                if (c == '\n') {
+                    current_line++;
+                    token.line = current_line;
+                }
+
+                continue;
+            } else if (next == '*') {
+                // Blokovy komentar s podporou vnoreni
+                int nest_level = 1;
+
+                while (nest_level > 0) {
+                    c = getchar();
+
+                    if (c == EOF) {
+                        token.type = TOKEN_ERROR;
+                        return token;
+                    }
+
+                    if (c == '\n') {
+                        current_line++;
+                    } else if (c == '/') {
+                        int c2 = getchar();
+                        if (c2 == '*') nest_level++;
+                        else ungetc(c2, stdin);
+                    } else if (c == '*') {
+                        int c2 = getchar();
+                        if (c2 == '/') nest_level--;
+                        else ungetc(c2, stdin);
+                    }
+                }
+
+                continue;
+            } else {
+                ungetc(next, stdin);
+                token.type = TOKEN_DIV;
+                return token;
+            }
+        }
+
         if (c == EOF) {
             token.type = TOKEN_EOF;
+            return token;
+        }
+
+        // Retezcove literaly
+        if (c == '"') {
+            DynamicString ds;
+            dstr_init(&ds);
+
+            int p1 = getchar();
+            int p2 = getchar();
+
+            // Viceradkovy retezec: """
+            if (p1 == '"' && p2 == '"') {
+                while (1) {
+                    c = getchar();
+
+                    if (c == EOF) {
+                        dstr_free(&ds);
+                        token.type = TOKEN_ERROR;
+                        return token;
+                    }
+
+                    if (c == '\n') current_line++;
+
+                    if (c == '"') {
+                        int q2 = getchar();
+                        int q3 = getchar();
+
+                        if (q2 == '"' && q3 == '"') break;
+
+                        ungetc(q3, stdin);
+                        ungetc(q2, stdin);
+                    }
+
+                    dstr_add_char(&ds, c);
+                }
+            } else {
+                // Bezny retezec na jednom radku
+                ungetc(p2, stdin);
+                ungetc(p1, stdin);
+
+                while ((c = getchar()) != EOF && c != '"' && c != '\n') {
+                    if (c == '\\') {
+                        int esc = getchar();
+
+                        if (esc == 'n') dstr_add_char(&ds, '\n');
+                        else if (esc == 't') dstr_add_char(&ds, '\t');
+                        else if (esc == '"') dstr_add_char(&ds, '"');
+                        else if (esc == '\\') dstr_add_char(&ds, '\\');
+                        else dstr_add_char(&ds, esc);
+                    } else {
+                        dstr_add_char(&ds, c);
+                    }
+                }
+
+                if (c != '"') {
+                    dstr_free(&ds);
+                    token.type = TOKEN_ERROR;
+                    return token;
+                }
+            }
+
+            token.type = TOKEN_STRING_LITERAL;
+            token.attr.str_val = ds.str;
             return token;
         }
 
         if (c == '+') { token.type = TOKEN_PLUS; return token; }
         if (c == '-') { token.type = TOKEN_MINUS; return token; }
         if (c == '*') { token.type = TOKEN_MUL; return token; }
-        if (c == '/') { token.type = TOKEN_DIV; return token; }
 
+        // Identifikatory a klicova slova
         if (isalpha(c) || c == '_') {
             DynamicString ds;
             dstr_init(&ds);
@@ -87,6 +200,7 @@ Token get_next_token(void) {
             while ((c = getchar()) && (isalnum(c) || c == '_')) {
                 dstr_add_char(&ds, c);
             }
+
             ungetc(c, stdin);
 
             if (strcmp(ds.str, "def") == 0) token.type = TOKEN_KW_DEF;

@@ -1,0 +1,110 @@
+/**
+ * @file scanner.c
+ * @brief Lexikální analyzátor pro jazyk IFJ26
+ *
+ * Projekt: Implementace překladače imperativního jazyka IFJ26
+ * Autoři:
+ *   - xnaumem00 (Mariia Naumenko)
+ */
+
+#include "scanner.h"
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int current_line = 1;
+
+typedef struct {
+    char *str;
+    size_t length;
+    size_t capacity;
+} DynamicString;
+
+static bool dstr_init(DynamicString *s) {
+    s->capacity = 16;
+    s->length = 0;
+    s->str = malloc(s->capacity);
+    if (!s->str) return false;
+    s->str[0] = '\0';
+    return true;
+}
+
+static bool dstr_add_char(DynamicString *s, char c) {
+    if (s->length + 1 >= s->capacity) {
+        s->capacity *= 2;
+        char *new_str = realloc(s->str, s->capacity);
+        if (!new_str) return false;
+        s->str = new_str;
+    }
+    s->str[s->length++] = c;
+    s->str[s->length] = '\0';
+    return true;
+}
+
+static void dstr_free(DynamicString *s) {
+    if (s->str) {
+        free(s->str);
+        s->str = NULL;
+    }
+    s->length = 0;
+    s->capacity = 0;
+}
+
+Token get_next_token(void) {
+    Token token;
+    token.attr.str_val = NULL;
+    token.line = current_line;
+
+    int c;
+
+    while (1) {
+        c = getchar();
+
+        if (c == ' ' || c == '\t' || c == '\r') continue;
+
+        if (c == '\n') {
+            current_line++;
+            token.line = current_line;
+            continue;
+        }
+
+        if (c == EOF) {
+            token.type = TOKEN_EOF;
+            return token;
+        }
+
+        if (c == '+') { token.type = TOKEN_PLUS; return token; }
+        if (c == '-') { token.type = TOKEN_MINUS; return token; }
+        if (c == '*') { token.type = TOKEN_MUL; return token; }
+        if (c == '/') { token.type = TOKEN_DIV; return token; }
+
+        if (isalpha(c) || c == '_') {
+            DynamicString ds;
+            dstr_init(&ds);
+            dstr_add_char(&ds, c);
+
+            while ((c = getchar()) && (isalnum(c) || c == '_')) {
+                dstr_add_char(&ds, c);
+            }
+            ungetc(c, stdin);
+
+            if (strcmp(ds.str, "def") == 0) token.type = TOKEN_KW_DEF;
+            else if (strcmp(ds.str, "val") == 0) token.type = TOKEN_KW_VAL;
+            else if (strcmp(ds.str, "var") == 0) token.type = TOKEN_KW_VAR;
+            else if (strcmp(ds.str, "if") == 0) token.type = TOKEN_KW_IF;
+            else if (strcmp(ds.str, "else") == 0) token.type = TOKEN_KW_ELSE;
+            else {
+                token.type = TOKEN_IDENTIFIER;
+                token.attr.str_val = ds.str;
+                return token;
+            }
+
+            dstr_free(&ds);
+            return token;
+        }
+
+        token.type = TOKEN_ERROR;
+        return token;
+    }
+}

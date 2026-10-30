@@ -75,7 +75,6 @@ Token get_next_token(void) {
             int next = getchar();
 
             if (next == '/') {
-                // Radkovy komentar: preskoci az do konce radku
                 while ((c = getchar()) != EOF && c != '\n')
                     ;
 
@@ -86,7 +85,6 @@ Token get_next_token(void) {
 
                 continue;
             } else if (next == '*') {
-                // Blokovy komentar s podporou vnoreni
                 int nest_level = 1;
 
                 while (nest_level > 0) {
@@ -123,7 +121,7 @@ Token get_next_token(void) {
             return token;
         }
 
-        // Retezcove literaly
+        
         if (c == '"') {
             DynamicString ds;
             dstr_init(&ds);
@@ -131,7 +129,6 @@ Token get_next_token(void) {
             int p1 = getchar();
             int p2 = getchar();
 
-            // Viceradkovy retezec: """
             if (p1 == '"' && p2 == '"') {
                 while (1) {
                     c = getchar();
@@ -157,7 +154,6 @@ Token get_next_token(void) {
                     dstr_add_char(&ds, c);
                 }
             } else {
-                // Bezny retezec na jednom radku
                 ungetc(p2, stdin);
                 ungetc(p1, stdin);
 
@@ -187,11 +183,49 @@ Token get_next_token(void) {
             return token;
         }
 
+        // Operatory a relace
         if (c == '+') { token.type = TOKEN_PLUS; return token; }
         if (c == '-') { token.type = TOKEN_MINUS; return token; }
         if (c == '*') { token.type = TOKEN_MUL; return token; }
+        
+        if (c == '=') {
+            int next = getchar();
+            if (next == '=') { token.type = TOKEN_EQ; return token; }
+            ungetc(next, stdin);
+            token.type = TOKEN_ASSIGN;
+            return token;
+        }
+        if (c == '!') {
+            int next = getchar();
+            if (next == '=') { token.type = TOKEN_NEQ; return token; }
+            ungetc(next, stdin);
+            token.type = TOKEN_ERROR;
+            return token;
+        }
+        if (c == '<') {
+            int next = getchar();
+            if (next == '=') { token.type = TOKEN_LTE; return token; }
+            ungetc(next, stdin);
+            token.type = TOKEN_LT;
+            return token;
+        }
+        if (c == '>') {
+            int next = getchar();
+            if (next == '=') { token.type = TOKEN_GTE; return token; }
+            ungetc(next, stdin);
+            token.type = TOKEN_GT;
+            return token;
+        }
 
-        // Identifikatory a klicova slova
+        // Zavorky
+        if (c == '(') { token.type = TOKEN_LPAREN; return token; }
+        if (c == ')') { token.type = TOKEN_RPAREN; return token; }
+        if (c == ':') { token.type = TOKEN_COLON; return token; }
+        if (c == ',') { token.type = TOKEN_COMMA; return token; }
+        if (c == ';') { token.type = TOKEN_SEMICOLON; return token; }
+        if (c == '.') { token.type = TOKEN_DOT; return token; }
+
+        // Identifikatory a klic slova
         if (isalpha(c) || c == '_') {
             DynamicString ds;
             dstr_init(&ds);
@@ -208,6 +242,8 @@ Token get_next_token(void) {
             else if (strcmp(ds.str, "var") == 0) token.type = TOKEN_KW_VAR;
             else if (strcmp(ds.str, "if") == 0) token.type = TOKEN_KW_IF;
             else if (strcmp(ds.str, "else") == 0) token.type = TOKEN_KW_ELSE;
+            else if (strcmp(ds.str, "while") == 0) token.type = TOKEN_KW_WHILE;
+            else if (strcmp(ds.str, "return") == 0) token.type = TOKEN_KW_RETURN;
             else {
                 token.type = TOKEN_IDENTIFIER;
                 token.attr.str_val = ds.str;

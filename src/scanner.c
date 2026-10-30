@@ -1,6 +1,6 @@
 /**
  * @file scanner.c
- * @brief Lexikalni analyzator pro IFJ26
+ * @brief Lexikalni analyzator pro IFJ26 
  *
  * Projekt: Implementace prekladace imperativniho jazyka IFJ26
  * Autor: xnaumem00 (Mariia Naumenko)
@@ -121,7 +121,7 @@ Token get_next_token(void) {
             return token;
         }
 
-        
+        // Retezcove literaly
         if (c == '"') {
             DynamicString ds;
             dstr_init(&ds);
@@ -183,11 +183,42 @@ Token get_next_token(void) {
             return token;
         }
 
+        // Ciselne literaly
+        if (isdigit(c)) {
+            DynamicString ds;
+            dstr_init(&ds);
+            dstr_add_char(&ds, c);
+
+            bool is_double = false;
+
+            while ((c = getchar()) && (isdigit(c) || c == '_' || c == '.')) {
+                if (c == '.') {
+                    if (is_double) break; // Druha tecka nepatri k cislu
+                    is_double = true;
+                }
+                if (c != '_') { // Podtrzítka pro oddeleni tisicu preskakujeme
+                    dstr_add_char(&ds, c);
+                }
+            }
+            ungetc(c, stdin);
+
+            if (is_double) {
+                token.type = TOKEN_DOUBLE_LITERAL;
+                token.attr.double_val = atof(ds.str);
+            } else {
+                token.type = TOKEN_INT_LITERAL;
+                token.attr.int_val = atol(ds.str);
+            }
+
+            dstr_free(&ds);
+            return token;
+        }
+
         // Operatory a relace
         if (c == '+') { token.type = TOKEN_PLUS; return token; }
         if (c == '-') { token.type = TOKEN_MINUS; return token; }
         if (c == '*') { token.type = TOKEN_MUL; return token; }
-        
+
         if (c == '=') {
             int next = getchar();
             if (next == '=') { token.type = TOKEN_EQ; return token; }

@@ -31,6 +31,13 @@ typedef enum {
     TOKEN_KW_RETURN,
     TOKEN_KW_IMPORT,
 
+    // Datove typy (pisi se s velkym pismenem)
+    TOKEN_KW_INT,
+    TOKEN_KW_DOUBLE,
+    TOKEN_KW_STRING,
+    TOKEN_KW_UNIT,
+    TOKEN_KW_BOOLEAN,
+
     // Operatory
     TOKEN_PLUS,
     TOKEN_MINUS,
@@ -51,6 +58,7 @@ typedef enum {
     TOKEN_COMMA,
     TOKEN_SEMICOLON,
     TOKEN_DOT,
+    TOKEN_AT,
 
     // Radky a odsazeni
     TOKEN_NEWLINE,

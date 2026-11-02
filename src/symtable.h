@@ -37,10 +37,19 @@ typedef struct {
     int count;
 } Symtable;
 
+// Inicializácia tabuľky symbolov, alokácia pamäte pre pole
 bool symtable_init(Symtable *table, int capacity);
+
+// Uvoľnenie alokovanej pamäte
 void symtable_free(Symtable *table);
+
+// Vyhľadanie symbolu podľa kľúča key
 SymtableItem *symtable_search(Symtable *table, const char *key);
+
+// Vloženie nového symbolu s kľúčom key
 SymtableItem *symtable_insert(Symtable *table, const char *key);
+
+// Odstránenie symbolu podľa kľúča key
 bool symtable_delete(Symtable *table, const char *key);
 
 #endif

@@ -1,460 +1,936 @@
 /**
  * @file scanner.c
- * @brief Lexikalni analyzator pro IFJ26
+ * @brief Lexikální analyzátor pro jazyk IFJ26
  *
- * Projekt: Implementace prekladace imperativniho jazyka IFJ26
- * Autor: xnaumem00 (Mariia Naumenko)
+ * Projekt: Implementace překladače imperativního jazyka IFJ26
+ * Autori:
+ *   - xnaumem00 (Mariia Naumenko)
  */
 
 #include "scanner.h"
 #include <ctype.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+static FILE *source = NULL;
 static int current_line = 1;
 
-// zasobnik pro odsazeni (INDENT/DEDENT)
-#define MAX_INDENT_LEVELS 100
-static int indent_stack[MAX_INDENT_LEVELS] = {0};
-static int indent_top = 0;
-static int pending_dedents = 0;
-static bool start_of_line = true;
+// Zanoreni zavorek - uvnitr zavorek ignorujeme novy radek a odsazeni
+static int paren_depth = 0;
 
-// vyhodi chybu a ukoncí program s koded 1 podle zadani
-static void lex_error(const char *msg) {
-    fprintf(stderr, "Lexikalni chyba na radku %d: %s\n", current_line, msg);
+// Zasobnik pro spravu odsazeni (INDENT a DEDENT)
+#define MAX_INDENTS 128
+static int indents[MAX_INDENTS] = {0};
+static int indent_top = 0;
+static int dedents_to_emit = 0;
+static bool need_indent_check = true;
+static bool at_eof = false;
+
+// Jednoduchy dynamicky string pro akumulaci znaku lexemu
+typedef struct {
+    char *buf;
+    size_t len;
+    size_t cap;
+} StrBuf;
+
+static bool strbuf_init(StrBuf *sb) {
+    sb->cap = 32;
+    sb->len = 0;
+    sb->buf = malloc(sb->cap);
+    if (!sb->buf)
+        return false;
+    sb->buf[0] = '\0';
+    return true;
+}
+
+static bool strbuf_append(StrBuf *sb, char c) {
+    if (sb->len + 1 >= sb->cap) {
+        size_t new_cap = sb->cap * 2;
+        char *tmp = realloc(sb->buf, new_cap);
+        if (!tmp)
+            return false;
+        sb->buf = tmp;
+        sb->cap = new_cap;
+    }
+    sb->buf[sb->len++] = c;
+    sb->buf[sb->len] = '\0';
+    return true;
+}
+
+static void strbuf_free(StrBuf *sb) {
+    if (sb->buf) {
+        free(sb->buf);
+        sb->buf = NULL;
+    }
+    sb->len = 0;
+    sb->cap = 0;
+}
+
+// Chyby
+static void error_lex(const char *msg) {
+    fprintf(stderr, "Lexikalni chyba (1) na radku %d: %s\n", current_line, msg);
     exit(1);
 }
 
-typedef struct {
-    char *str;
-    size_t length;
-    size_t capacity;
-} DynamicString;
-
-static bool dstr_init(DynamicString *s) {
-    s->capacity = 16;
-    s->length = 0;
-    s->str = malloc(s->capacity);
-    if (!s->str)
-        return false;
-
-    s->str[0] = '\0';
-    return true;
+static void error_internal(const char *msg) {
+    fprintf(stderr, "Interni chyba (99): %s\n", msg);
+    exit(99);
 }
 
-static bool dstr_add_char(DynamicString *s, char c) {
-    if (s->length + 1 >= s->capacity) {
-        s->capacity *= 2;
-        char *new_str = realloc(s->str, s->capacity);
-        if (!new_str)
-            return false;
+static int read_char(void) { return fgetc(source ? source : stdin); }
 
-        s->str = new_str;
+static void unread_char(int c) {
+    if (c != EOF) {
+        ungetc(c, source ? source : stdin);
     }
-
-    s->str[s->length++] = c;
-    s->str[s->length] = '\0';
-    return true;
 }
 
-static void dstr_free(DynamicString *s) {
-    if (s->str) {
-        free(s->str);
-        s->str = NULL;
-    }
-    s->length = 0;
-    s->capacity = 0;
+void scanner_init(FILE *input) {
+    source = input;
+    current_line = 1;
+    paren_depth = 0;
+    indent_top = 0;
+    indents[0] = 0;
+    dedents_to_emit = 0;
+    need_indent_check = true;
+    at_eof = false;
 }
 
-Token get_next_token(void) {
-    Token token;
-    token.attr.str_val = NULL;
-    token.line = current_line;
-
-    // pro nedoresene DEDENTy z minula
-    if (pending_dedents > 0) {
-        pending_dedents--;
-        token.type = TOKEN_DEDENT;
-        return token;
+void token_free(Token *token) {
+    if (!token)
+        return;
+    if ((token->type == TOKEN_IDENTIFIER || token->type == TOKEN_STRING_LITERAL) &&
+        token->attr.str_val) {
+        free(token->attr.str_val);
+        token->attr.str_val = NULL;
     }
+}
 
-    int c;
+// Vyhledani klicovych slov
+static TokenType get_keyword_type(const char *s) {
+    if (!strcmp(s, "def"))
+        return TOKEN_KW_DEF;
+    if (!strcmp(s, "do"))
+        return TOKEN_KW_DO;
+    if (!strcmp(s, "Double"))
+        return TOKEN_KW_DOUBLE;
+    if (!strcmp(s, "else"))
+        return TOKEN_KW_ELSE;
+    if (!strcmp(s, "if"))
+        return TOKEN_KW_IF;
+    if (!strcmp(s, "import"))
+        return TOKEN_KW_IMPORT;
+    if (!strcmp(s, "Int"))
+        return TOKEN_KW_INT;
+    if (!strcmp(s, "return"))
+        return TOKEN_KW_RETURN;
+    if (!strcmp(s, "String"))
+        return TOKEN_KW_STRING;
+    if (!strcmp(s, "then"))
+        return TOKEN_KW_THEN;
+    if (!strcmp(s, "Unit"))
+        return TOKEN_KW_UNIT;
+    if (!strcmp(s, "val"))
+        return TOKEN_KW_VAL;
+    if (!strcmp(s, "var"))
+        return TOKEN_KW_VAR;
+    if (!strcmp(s, "while"))
+        return TOKEN_KW_WHILE;
 
+    // Rozsireni
+    if (!strcmp(s, "Boolean"))
+        return TOKEN_KW_BOOLEAN;
+    if (!strcmp(s, "case"))
+        return TOKEN_KW_CASE;
+    if (!strcmp(s, "class"))
+        return TOKEN_KW_CLASS;
+    if (!strcmp(s, "extension"))
+        return TOKEN_KW_EXTENSION;
+    if (!strcmp(s, "for"))
+        return TOKEN_KW_FOR;
+    if (!strcmp(s, "List"))
+        return TOKEN_KW_LIST;
+    if (!strcmp(s, "match"))
+        return TOKEN_KW_MATCH;
+    if (!strcmp(s, "type"))
+        return TOKEN_KW_TYPE;
+    if (!strcmp(s, "to"))
+        return TOKEN_KW_TO;
+    if (!strcmp(s, "until"))
+        return TOKEN_KW_UNTIL;
+    if (!strcmp(s, "by"))
+        return TOKEN_KW_BY;
+    if (!strcmp(s, "true"))
+        return TOKEN_KW_TRUE;
+    if (!strcmp(s, "false"))
+        return TOKEN_KW_FALSE;
+
+    return TOKEN_IDENTIFIER;
+}
+
+// Zpracovani mezer na zacatku radku a generovani INDENT/DEDENT
+// Ignoruje prazdne radky a radky pouze s komentari
+static bool handle_indentation(Token *tok) {
     while (1) {
-        // pocitani mezer na zacatku radku pro odsazeni
-        if (start_of_line) {
-            int spaces = 0;
+        int spaces = 0;
+        int c;
 
-            while ((c = getchar()) != EOF) {
-                if (c == ' ') {
-                    spaces++;
-                } else if (c == '\t') {
-                    // tabulátor na zacatku radku je chyba
-                    lex_error("Tabulator na zacatku radku neni povolen");
-                } else {
-                    break;
-                }
-            }
-
-            if (c == '\n') {
-                current_line++;
-                continue; // prazdne radky preskakujeme
-            }
-
-            if (c == EOF) {
-                // dojedeme pripadne DEDENTy na konci souboru
-                if (indent_top > 0) {
-                    pending_dedents = indent_top - 1;
-                    indent_top = 0;
-                    token.type = TOKEN_DEDENT;
-                    return token;
-                }
-                token.type = TOKEN_EOF;
-                return token;
-            }
-
-            ungetc(c, stdin);
-            start_of_line = false;
-
-            int current_indent = indent_stack[indent_top];
-
-            if (spaces > current_indent) {
-                // vetsi odsazeni -> INDENT
-                if (indent_top + 1 >= MAX_INDENT_LEVELS) {
-                    lex_error("Prekrocena maximalni hloubka zanoreni");
-                }
-                indent_stack[++indent_top] = spaces;
-                token.type = TOKEN_INDENT;
-                return token;
-            } else if (spaces < current_indent) {
-                // mensi odsazeni -> DEDENT
-                while (indent_top > 0 && indent_stack[indent_top] > spaces) {
-                    indent_top--;
-                    pending_dedents++;
-                }
-
-                if (indent_stack[indent_top] != spaces) {
-                    lex_error("Nespravna uroveň odskoku (DEDENT nesouhlasi)");
-                }
-
-                pending_dedents--;
-                token.type = TOKEN_DEDENT;
-                return token;
+        while ((c = read_char()) != EOF) {
+            if (c == ' ') {
+                spaces++;
+            } else if (c == '\t') {
+                error_lex("Tabulator na zacatku radku neni povolen");
+            } else {
+                break;
             }
         }
 
-        c = getchar();
+        // Konec souboru na zacatku radku
+        if (c == EOF) {
+            if (indent_top > 0) {
+                indent_top--;
+                tok->type = TOKEN_DEDENT;
+                tok->line = current_line;
+                return true;
+            }
+            tok->type = TOKEN_EOF;
+            tok->line = current_line;
+            at_eof = true;
+            return true;
+        }
 
-        if (c == ' ' || c == '\r')
-            continue;
-        if (c == '\t')
-            continue;
+        // Prazdny radek s novym radkem
+        if (c == '\r') {
+            int c2 = read_char();
+            if (c2 == '\n')
+                c = '\n';
+            else
+                unread_char(c2);
+        }
 
         if (c == '\n') {
             current_line++;
-            start_of_line = true;
-            token.type = TOKEN_NEWLINE;
-            return token;
+            continue; // prazdne radky nemeni uroven odsazeni
         }
 
-        // komentare
+        // Kontrola radku obsahujicich pouze komentar
         if (c == '/') {
-            int next = getchar();
-
-            if (next == '/') {
-                while ((c = getchar()) != EOF && c != '\n')
+            int c2 = read_char();
+            if (c2 == '/') {
+                // Radkovy komentar - preskoci cely radek
+                while ((c = read_char()) != EOF && c != '\n')
                     ;
-
-                if (c == '\n') {
+                if (c == '\n')
                     current_line++;
-                    start_of_line = true;
-                    token.type = TOKEN_NEWLINE;
-                    return token;
-                }
                 continue;
-            } else if (next == '*') {
-                int nest_level = 1;
-
-                while (nest_level > 0) {
-                    c = getchar();
-
-                    if (c == EOF) {
-                        lex_error("Neukonceny blokovy komentar");
-                    }
-
-                    if (c == '\n') {
+            } else if (c2 == '*') {
+                // Blokovy komentar
+                int depth = 1;
+                while (depth > 0) {
+                    int b = read_char();
+                    if (b == EOF)
+                        error_lex("Neukonceny blokovy komentar");
+                    if (b == '\n')
                         current_line++;
-                    } else if (c == '/') {
-                        int c2 = getchar();
-                        if (c2 == '*')
-                            nest_level++;
+                    else if (b == '/') {
+                        int b2 = read_char();
+                        if (b2 == '*')
+                            depth++;
                         else
-                            ungetc(c2, stdin);
-                    } else if (c == '*') {
-                        int c2 = getchar();
-                        if (c2 == '/')
-                            nest_level--;
+                            unread_char(b2);
+                    } else if (b == '*') {
+                        int b2 = read_char();
+                        if (b2 == '/')
+                            depth--;
                         else
-                            ungetc(c2, stdin);
+                            unread_char(b2);
                     }
                 }
-
                 continue;
             } else {
-                ungetc(next, stdin);
-                token.type = TOKEN_DIV;
-                return token;
+                unread_char(c2);
             }
         }
 
-        if (c == EOF) {
-            token.type = TOKEN_EOF;
-            return token;
+        // Prvni platny znak kodu na radku
+        unread_char(c);
+        need_indent_check = false;
+
+        int cur = indents[indent_top];
+
+        if (spaces > cur) {
+            if (indent_top + 1 >= MAX_INDENTS) {
+                error_internal("Prekrocena maximalni hloubka zanoreni odsazeni");
+            }
+            indents[++indent_top] = spaces;
+            tok->type = TOKEN_INDENT;
+            tok->line = current_line;
+            return true;
         }
 
-        // retezcove literaly
-        if (c == '"') {
-            DynamicString ds;
-            dstr_init(&ds);
+        if (spaces < cur) {
+            while (indent_top > 0 && indents[indent_top] > spaces) {
+                indent_top--;
+                dedents_to_emit++;
+            }
 
-            int p1 = getchar();
-            int p2 = getchar();
+            if (indents[indent_top] != spaces) {
+                error_lex("Nespravna uroven odskoku (DEDENT nesouhlasi s predchozi urovni)");
+            }
 
-            // viceradkovy retezec """
-            if (p1 == '"' && p2 == '"') {
-                while (1) {
-                    c = getchar();
+            dedents_to_emit--;
+            tok->type = TOKEN_DEDENT;
+            tok->line = current_line;
+            return true;
+        }
 
-                    if (c == EOF) {
-                        dstr_free(&ds);
-                        lex_error("Neukonceny viceradkovy retezec");
+        // Stejne odsazeni jako minule
+        return false;
+    }
+}
+
+Token get_next_token(void) {
+    Token tok;
+    tok.attr.str_val = NULL;
+    tok.line = current_line;
+
+    // Pokud z minuleho radku zbyly DEDENTy, postupne je vratime
+    if (dedents_to_emit > 0) {
+        dedents_to_emit--;
+        tok.type = TOKEN_DEDENT;
+        tok.line = current_line;
+        return tok;
+    }
+
+    // Doreseni zbylych DEDENTu na konci souboru
+    if (at_eof) {
+        if (indent_top > 0) {
+            indent_top--;
+            tok.type = TOKEN_DEDENT;
+            tok.line = current_line;
+            return tok;
+        }
+        tok.type = TOKEN_EOF;
+        tok.line = current_line;
+        return tok;
+    }
+
+    while (1) {
+        // Kontrola odsazeni na zacatku radku (jen mimo zavorky!)
+        if (need_indent_check && paren_depth == 0) {
+            if (handle_indentation(&tok)) {
+                return tok;
+            }
+        }
+
+        int c = read_char();
+
+        // Mezery a tabulatory uvnitr radku ignorujeme
+        if (c == ' ' || c == '\t' || c == '\r') {
+            continue;
+        }
+
+        // Konec radku
+        if (c == '\n') {
+            current_line++;
+            // Uvnitr zavorek je LF jen bily znak, nerozdeluje prikazy
+            if (paren_depth > 0) {
+                continue;
+            }
+            need_indent_check = true;
+            tok.type = TOKEN_NEWLINE;
+            tok.line = current_line - 1;
+            return tok;
+        }
+
+        if (c == EOF) {
+            at_eof = true;
+            if (indent_top > 0) {
+                indent_top--;
+                tok.type = TOKEN_DEDENT;
+                tok.line = current_line;
+                return tok;
+            }
+            tok.type = TOKEN_EOF;
+            tok.line = current_line;
+            return tok;
+        }
+
+        // Komentare
+        if (c == '/') {
+            int next = read_char();
+            if (next == '/') {
+                // Radkovy komentar
+                while ((c = read_char()) != EOF && c != '\n')
+                    ;
+                if (c == '\n') {
+                    current_line++;
+                    if (paren_depth == 0) {
+                        need_indent_check = true;
+                        tok.type = TOKEN_NEWLINE;
+                        tok.line = current_line - 1;
+                        return tok;
                     }
+                }
+                continue;
+            } else if (next == '*') {
+                // Blokovy komentar s vnorenim
+                int depth = 1;
+                bool had_nl = false;
+                while (depth > 0) {
+                    c = read_char();
+                    if (c == EOF)
+                        error_lex("Neukonceny blokovy komentar");
+                    if (c == '\n') {
+                        current_line++;
+                        had_nl = true;
+                    } else if (c == '/') {
+                        int c2 = read_char();
+                        if (c2 == '*')
+                            depth++;
+                        else
+                            unread_char(c2);
+                    } else if (c == '*') {
+                        int c2 = read_char();
+                        if (c2 == '/')
+                            depth--;
+                        else
+                            unread_char(c2);
+                    }
+                }
 
+                // Pokud viceradkovy komentar skoncil, musi nasledovat konec radku
+                if (had_nl && paren_depth == 0) {
+                    while ((c = read_char()) != EOF && c != '\n') {
+                        if (c != ' ' && c != '\t' && c != '\r') {
+                            error_lex("Za viceradkovym blokovym komentarem nesmi byt na stejnem "
+                                      "radku dalsi tokeny");
+                        }
+                    }
                     if (c == '\n')
                         current_line++;
+                    need_indent_check = true;
+                    tok.type = TOKEN_NEWLINE;
+                    tok.line = current_line - 1;
+                    return tok;
+                }
+                continue;
+            } else {
+                unread_char(next);
+                tok.type = TOKEN_DIV;
+                tok.line = current_line;
+                return tok;
+            }
+        }
 
+        // Retezcove literaly
+        if (c == '"') {
+            StrBuf sb;
+            if (!strbuf_init(&sb))
+                error_internal("Chyba alokace");
+
+            int p1 = read_char();
+            int p2 = read_char();
+
+            if (p1 == '"' && p2 == '"') {
+                // Viceradkovy retezec """..."""
+                while (1) {
+                    c = read_char();
+                    if (c == EOF) {
+                        strbuf_free(&sb);
+                        error_lex("Neukonceny viceradkovy retezec (ocekavano \"\"\")");
+                    }
+                    if (c == '\n')
+                        current_line++;
                     if (c == '"') {
-                        int q2 = getchar();
-                        int q3 = getchar();
-
+                        int q2 = read_char();
+                        int q3 = read_char();
                         if (q2 == '"' && q3 == '"')
                             break;
-
-                        ungetc(q3, stdin);
-                        ungetc(q2, stdin);
+                        unread_char(q3);
+                        unread_char(q2);
                     }
-
-                    dstr_add_char(&ds, c);
+                    strbuf_append(&sb, (char)c);
                 }
             } else {
-                // obyc retezec na jednom radku
-                ungetc(p2, stdin);
-                ungetc(p1, stdin);
+                // Bezny jednoradkovy retezec "..."
+                unread_char(p2);
+                unread_char(p1);
 
-                while ((c = getchar()) != EOF && c != '"' && c != '\n') {
+                while ((c = read_char()) != EOF && c != '"' && c != '\n') {
                     if (c == '\\') {
-                        int esc = getchar();
-
+                        int esc = read_char();
                         if (esc == 'n')
-                            dstr_add_char(&ds, '\n');
+                            strbuf_append(&sb, '\n');
+                        else if (esc == 'r')
+                            strbuf_append(&sb, '\r');
                         else if (esc == 't')
-                            dstr_add_char(&ds, '\t');
+                            strbuf_append(&sb, '\t');
                         else if (esc == '"')
-                            dstr_add_char(&ds, '"');
+                            strbuf_append(&sb, '"');
                         else if (esc == '\\')
-                            dstr_add_char(&ds, '\\');
+                            strbuf_append(&sb, '\\');
                         else {
-                            dstr_free(&ds);
-                            lex_error("Neplatna escape sekvence");
+                            strbuf_free(&sb);
+                            error_lex("Neplatna escape sekvence v retezci");
                         }
                     } else {
-                        dstr_add_char(&ds, c);
+                        strbuf_append(&sb, (char)c);
                     }
                 }
 
                 if (c != '"') {
-                    dstr_free(&ds);
-                    lex_error("Neukonceny retezec na radku");
+                    strbuf_free(&sb);
+                    error_lex("Neukonceny retezec na radku");
                 }
             }
 
-            token.type = TOKEN_STRING_LITERAL;
-            token.attr.str_val = ds.str;
-            return token;
+            tok.type = TOKEN_STRING_LITERAL;
+            tok.attr.str_val = sb.buf;
+            tok.line = current_line;
+            return tok;
         }
 
-        // ciselne literaly
-        if (isdigit(c)) {
-            DynamicString ds;
-            dstr_init(&ds);
-            dstr_add_char(&ds, c);
+        // Ciselne literaly (Int a Double) vcetne tvaru .5 a exponentu
+        if (isdigit(c) || c == '.') {
+            if (c == '.') {
+                int peek = read_char();
+                if (!isdigit(peek)) {
+                    unread_char(peek);
+                    tok.type = TOKEN_DOT;
+                    tok.line = current_line;
+                    return tok;
+                }
+                unread_char(peek);
+            }
 
-            bool is_double = false;
+            StrBuf sb;
+            if (!strbuf_init(&sb))
+                error_internal("Chyba alokace");
 
-            while ((c = getchar()) && (isdigit(c) || c == '_' || c == '.')) {
-                if (c == '.') {
-                    if (is_double)
+            bool is_double = (c == '.');
+            bool has_exp = false;
+            char prev = (char)c;
+            bool starts_with_zero = (c == '0');
+
+            strbuf_append(&sb, (char)c);
+
+            // Cela cast
+            if (c != '.') {
+                while ((c = read_char()) != EOF) {
+                    if (isdigit(c)) {
+                        if (starts_with_zero && sb.len == 1 && prev == '0') {
+                            strbuf_free(&sb);
+                            error_lex("Nenulovy int nesmi zacinat nulou (napr. 0123)");
+                        }
+                        strbuf_append(&sb, (char)c);
+                        prev = (char)c;
+                    } else if (c == '_') {
+                        if (prev == '_') {
+                            strbuf_free(&sb);
+                            error_lex("Podtrzitko v cisle smi byt jen mezi dvema cislicemi");
+                        }
+                        prev = '_';
+                    } else {
                         break;
-                    is_double = true;
+                    }
                 }
-                if (c != '_') {
-                    dstr_add_char(&ds, c);
+                if (prev == '_') {
+                    strbuf_free(&sb);
+                    error_lex("Podtrzitko nesmi byt na konci cele casti cisla");
                 }
             }
-            ungetc(c, stdin);
 
-            if (is_double) {
-                token.type = TOKEN_DOUBLE_LITERAL;
-                token.attr.double_val = atof(ds.str);
+            // Desetinna cast
+            if (c == '.') {
+                is_double = true;
+                strbuf_append(&sb, '.');
+                prev = '.';
+
+                int next_d = read_char();
+                if (!isdigit(next_d)) {
+                    strbuf_free(&sb);
+                    error_lex("Za desetinnou teckou musi byt cislice");
+                }
+                strbuf_append(&sb, (char)next_d);
+                prev = (char)next_d;
+
+                while ((c = read_char()) != EOF) {
+                    if (isdigit(c)) {
+                        strbuf_append(&sb, (char)c);
+                        prev = (char)c;
+                    } else if (c == '_') {
+                        if (prev == '_') {
+                            strbuf_free(&sb);
+                            error_lex("Podtrzitko v cisle smi byt jen mezi dvema cislicemi");
+                        }
+                        prev = '_';
+                    } else {
+                        break;
+                    }
+                }
+                if (prev == '_') {
+                    strbuf_free(&sb);
+                    error_lex("Podtrzitko nesmi byt na konci desetinne casti");
+                }
+            }
+
+            // Exponent [eE][+-]?[0-9]+
+            if (c == 'e' || c == 'E') {
+                is_double = true;
+                has_exp = true;
+                strbuf_append(&sb, 'e');
+
+                int sgn = read_char();
+                if (sgn == '+' || sgn == '-') {
+                    strbuf_append(&sb, (char)sgn);
+                    prev = (char)sgn;
+                    c = read_char();
+                } else {
+                    c = sgn;
+                    prev = 'e';
+                }
+
+                if (!isdigit(c)) {
+                    strbuf_free(&sb);
+                    error_lex("V exponentu musi nasledovat cislice");
+                }
+                strbuf_append(&sb, (char)c);
+                prev = (char)c;
+
+                while ((c = read_char()) != EOF) {
+                    if (isdigit(c)) {
+                        strbuf_append(&sb, (char)c);
+                        prev = (char)c;
+                    } else if (c == '_') {
+                        if (prev == '_') {
+                            strbuf_free(&sb);
+                            error_lex("Podtrzitko v exponentu smi byt jen mezi cislicemi");
+                        }
+                        prev = '_';
+                    } else {
+                        break;
+                    }
+                }
+                if (prev == '_') {
+                    strbuf_free(&sb);
+                    error_lex("Podtrzitko nesmi byt na konci exponentu");
+                }
+            }
+
+            // Volitelna pripona 'd' nebo 'D'
+            if (c == 'd' || c == 'D') {
+                is_double = true;
             } else {
-                token.type = TOKEN_INT_LITERAL;
-                token.attr.int_val = atol(ds.str);
+                unread_char(c);
             }
 
-            dstr_free(&ds);
-            return token;
+            tok.line = current_line;
+            if (is_double || has_exp) {
+                tok.type = TOKEN_DOUBLE_LITERAL;
+                tok.attr.double_val = strtod(sb.buf, NULL);
+            } else {
+                tok.type = TOKEN_INT_LITERAL;
+                tok.attr.int_val = strtoll(sb.buf, NULL, 10);
+            }
+
+            strbuf_free(&sb);
+            return tok;
         }
 
-        // operatory a relace
-        if (c == '+') {
-            token.type = TOKEN_PLUS;
-            return token;
-        }
-        if (c == '-') {
-            token.type = TOKEN_MINUS;
-            return token;
-        }
-        if (c == '*') {
-            token.type = TOKEN_MUL;
-            return token;
-        }
-
-        if (c == '=') {
-            int next = getchar();
-            if (next == '=') {
-                token.type = TOKEN_EQ;
-                return token;
-            }
-            ungetc(next, stdin);
-            token.type = TOKEN_ASSIGN;
-            return token;
-        }
-        if (c == '!') {
-            int next = getchar();
-            if (next == '=') {
-                token.type = TOKEN_NEQ;
-                return token;
-            }
-            ungetc(next, stdin);
-            lex_error("Neplatny znak '!' bez '='");
-        }
-        if (c == '<') {
-            int next = getchar();
-            if (next == '=') {
-                token.type = TOKEN_LTE;
-                return token;
-            }
-            ungetc(next, stdin);
-            token.type = TOKEN_LT;
-            return token;
-        }
-        if (c == '>') {
-            int next = getchar();
-            if (next == '=') {
-                token.type = TOKEN_GTE;
-                return token;
-            }
-            ungetc(next, stdin);
-            token.type = TOKEN_GT;
-            return token;
-        }
-
-        // zavorky, interpunkce a zavinac
-        if (c == '@') {
-            token.type = TOKEN_AT;
-            return token;
-        }
-        if (c == '(') {
-            token.type = TOKEN_LPAREN;
-            return token;
-        }
-        if (c == ')') {
-            token.type = TOKEN_RPAREN;
-            return token;
-        }
-        if (c == ':') {
-            token.type = TOKEN_COLON;
-            return token;
-        }
-        if (c == ',') {
-            token.type = TOKEN_COMMA;
-            return token;
-        }
-        if (c == ';') {
-            token.type = TOKEN_SEMICOLON;
-            return token;
-        }
-        if (c == '.') {
-            token.type = TOKEN_DOT;
-            return token;
-        }
-
-        // identifikatory a klicova slova
+        // Identifikatory, klicova slova a samotne podtrzitko
         if (isalpha(c) || c == '_') {
-            DynamicString ds;
-            dstr_init(&ds);
-            dstr_add_char(&ds, c);
+            StrBuf sb;
+            if (!strbuf_init(&sb))
+                error_internal("Chyba alokace");
+            strbuf_append(&sb, (char)c);
 
-            while ((c = getchar()) && (isalnum(c) || c == '_')) {
-                dstr_add_char(&ds, c);
+            int first = c;
+            while ((c = read_char()) != EOF && (isalnum(c) || c == '_')) {
+                strbuf_append(&sb, (char)c);
+            }
+            unread_char(c);
+
+            tok.line = current_line;
+
+            // Samotne podtrzitko neni identifikator (pro vzory case _ =>)
+            if (first == '_' && sb.len == 1) {
+                strbuf_free(&sb);
+                tok.type = TOKEN_UNDERSCORE;
+                return tok;
             }
 
-            ungetc(c, stdin);
-
-            // klicova slova
-            if (strcmp(ds.str, "def") == 0)
-                token.type = TOKEN_KW_DEF;
-            else if (strcmp(ds.str, "val") == 0)
-                token.type = TOKEN_KW_VAL;
-            else if (strcmp(ds.str, "var") == 0)
-                token.type = TOKEN_KW_VAR;
-            else if (strcmp(ds.str, "if") == 0)
-                token.type = TOKEN_KW_IF;
-            else if (strcmp(ds.str, "then") == 0)
-                token.type = TOKEN_KW_THEN;
-            else if (strcmp(ds.str, "else") == 0)
-                token.type = TOKEN_KW_ELSE;
-            else if (strcmp(ds.str, "while") == 0)
-                token.type = TOKEN_KW_WHILE;
-            else if (strcmp(ds.str, "do") == 0)
-                token.type = TOKEN_KW_DO;
-            else if (strcmp(ds.str, "return") == 0)
-                token.type = TOKEN_KW_RETURN;
-            else if (strcmp(ds.str, "import") == 0)
-                token.type = TOKEN_KW_IMPORT;
-            // datove typy
-            else if (strcmp(ds.str, "Int") == 0)
-                token.type = TOKEN_KW_INT;
-            else if (strcmp(ds.str, "Double") == 0)
-                token.type = TOKEN_KW_DOUBLE;
-            else if (strcmp(ds.str, "String") == 0)
-                token.type = TOKEN_KW_STRING;
-            else if (strcmp(ds.str, "Unit") == 0)
-                token.type = TOKEN_KW_UNIT;
-            else if (strcmp(ds.str, "Boolean") == 0)
-                token.type = TOKEN_KW_BOOLEAN;
-            else {
-                token.type = TOKEN_IDENTIFIER;
-                token.attr.str_val = ds.str;
-                return token;
+            TokenType kw = get_keyword_type(sb.buf);
+            if (kw != TOKEN_IDENTIFIER) {
+                strbuf_free(&sb);
+                tok.type = kw;
+                return tok;
             }
 
-            dstr_free(&ds);
-            return token;
+            tok.type = TOKEN_IDENTIFIER;
+            tok.attr.str_val = sb.buf;
+            return tok;
         }
 
-        lex_error("Neznamy znak na vstupu");
+        // Operatory a interpunkce
+        tok.line = current_line;
+
+        switch (c) {
+        case '+': {
+            int next = read_char();
+            if (next == '+') {
+                tok.type = TOKEN_PLUS_PLUS;
+                return tok;
+            }
+            unread_char(next);
+            tok.type = TOKEN_PLUS;
+            return tok;
+        }
+        case '-':
+            tok.type = TOKEN_MINUS;
+            return tok;
+        case '*':
+            tok.type = TOKEN_MUL;
+            return tok;
+        case '=': {
+            int next = read_char();
+            if (next == '=') {
+                tok.type = TOKEN_EQ;
+                return tok;
+            }
+            if (next == '>') {
+                tok.type = TOKEN_ARROW;
+                return tok;
+            }
+            unread_char(next);
+            tok.type = TOKEN_ASSIGN;
+            return tok;
+        }
+        case '!': {
+            int next = read_char();
+            if (next == '=') {
+                tok.type = TOKEN_NEQ;
+                return tok;
+            }
+            unread_char(next);
+            tok.type = TOKEN_NOT;
+            return tok;
+        }
+        case '<': {
+            int next = read_char();
+            if (next == '=') {
+                tok.type = TOKEN_LTE;
+                return tok;
+            }
+            if (next == '-') {
+                tok.type = TOKEN_LEFT_ARROW;
+                return tok;
+            }
+            unread_char(next);
+            tok.type = TOKEN_LT;
+            return tok;
+        }
+        case '>': {
+            int next = read_char();
+            if (next == '=') {
+                tok.type = TOKEN_GTE;
+                return tok;
+            }
+            unread_char(next);
+            tok.type = TOKEN_GT;
+            return tok;
+        }
+        case '&': {
+            int next = read_char();
+            if (next == '&') {
+                tok.type = TOKEN_AND;
+                return tok;
+            }
+            unread_char(next);
+            error_lex("Neplatny znak '&' (ocekavano '&&')");
+        }
+        case '|': {
+            int next = read_char();
+            if (next == '|') {
+                tok.type = TOKEN_OR;
+                return tok;
+            }
+            unread_char(next);
+            tok.type = TOKEN_PIPE;
+            return tok;
+        }
+        case '(':
+            paren_depth++;
+            tok.type = TOKEN_LPAREN;
+            return tok;
+        case ')':
+            if (paren_depth > 0)
+                paren_depth--;
+            tok.type = TOKEN_RPAREN;
+            return tok;
+        case '[':
+            paren_depth++;
+            tok.type = TOKEN_LBRACKET;
+            return tok;
+        case ']':
+            if (paren_depth > 0)
+                paren_depth--;
+            tok.type = TOKEN_RBRACKET;
+            return tok;
+        case ':':
+            tok.type = TOKEN_COLON;
+            return tok;
+        case ',':
+            tok.type = TOKEN_COMMA;
+            return tok;
+        case ';':
+            tok.type = TOKEN_SEMICOLON;
+            return tok;
+        case '@':
+            tok.type = TOKEN_AT;
+            return tok;
+        default: {
+            char err[64];
+            snprintf(err, sizeof(err), "Nepovoleny znak na vstupu: '%c' (ASCII %d)", c, c);
+            error_lex(err);
+        }
+        }
+    }
+}
+
+const char *token_type_to_string(TokenType type) {
+    switch (type) {
+    case TOKEN_EOF:
+        return "TOKEN_EOF";
+    case TOKEN_IDENTIFIER:
+        return "TOKEN_IDENTIFIER";
+    case TOKEN_INT_LITERAL:
+        return "TOKEN_INT_LITERAL";
+    case TOKEN_DOUBLE_LITERAL:
+        return "TOKEN_DOUBLE_LITERAL";
+    case TOKEN_STRING_LITERAL:
+        return "TOKEN_STRING_LITERAL";
+    case TOKEN_KW_DEF:
+        return "TOKEN_KW_DEF";
+    case TOKEN_KW_DO:
+        return "TOKEN_KW_DO";
+    case TOKEN_KW_DOUBLE:
+        return "TOKEN_KW_DOUBLE";
+    case TOKEN_KW_ELSE:
+        return "TOKEN_KW_ELSE";
+    case TOKEN_KW_IF:
+        return "TOKEN_KW_IF";
+    case TOKEN_KW_IMPORT:
+        return "TOKEN_KW_IMPORT";
+    case TOKEN_KW_INT:
+        return "TOKEN_KW_INT";
+    case TOKEN_KW_RETURN:
+        return "TOKEN_KW_RETURN";
+    case TOKEN_KW_STRING:
+        return "TOKEN_KW_STRING";
+    case TOKEN_KW_THEN:
+        return "TOKEN_KW_THEN";
+    case TOKEN_KW_UNIT:
+        return "TOKEN_KW_UNIT";
+    case TOKEN_KW_VAL:
+        return "TOKEN_KW_VAL";
+    case TOKEN_KW_VAR:
+        return "TOKEN_KW_VAR";
+    case TOKEN_KW_WHILE:
+        return "TOKEN_KW_WHILE";
+    case TOKEN_KW_BOOLEAN:
+        return "TOKEN_KW_BOOLEAN";
+    case TOKEN_KW_CASE:
+        return "TOKEN_KW_CASE";
+    case TOKEN_KW_CLASS:
+        return "TOKEN_KW_CLASS";
+    case TOKEN_KW_EXTENSION:
+        return "TOKEN_KW_EXTENSION";
+    case TOKEN_KW_FOR:
+        return "TOKEN_KW_FOR";
+    case TOKEN_KW_LIST:
+        return "TOKEN_KW_LIST";
+    case TOKEN_KW_MATCH:
+        return "TOKEN_KW_MATCH";
+    case TOKEN_KW_TYPE:
+        return "TOKEN_KW_TYPE";
+    case TOKEN_KW_TO:
+        return "TOKEN_KW_TO";
+    case TOKEN_KW_UNTIL:
+        return "TOKEN_KW_UNTIL";
+    case TOKEN_KW_BY:
+        return "TOKEN_KW_BY";
+    case TOKEN_KW_TRUE:
+        return "TOKEN_KW_TRUE";
+    case TOKEN_KW_FALSE:
+        return "TOKEN_KW_FALSE";
+    case TOKEN_PLUS:
+        return "TOKEN_PLUS";
+    case TOKEN_MINUS:
+        return "TOKEN_MINUS";
+    case TOKEN_MUL:
+        return "TOKEN_MUL";
+    case TOKEN_DIV:
+        return "TOKEN_DIV";
+    case TOKEN_ASSIGN:
+        return "TOKEN_ASSIGN";
+    case TOKEN_EQ:
+        return "TOKEN_EQ";
+    case TOKEN_NEQ:
+        return "TOKEN_NEQ";
+    case TOKEN_LT:
+        return "TOKEN_LT";
+    case TOKEN_LTE:
+        return "TOKEN_LTE";
+    case TOKEN_GT:
+        return "TOKEN_GT";
+    case TOKEN_GTE:
+        return "TOKEN_GTE";
+    case TOKEN_NOT:
+        return "TOKEN_NOT";
+    case TOKEN_AND:
+        return "TOKEN_AND";
+    case TOKEN_OR:
+        return "TOKEN_OR";
+    case TOKEN_ARROW:
+        return "TOKEN_ARROW";
+    case TOKEN_LEFT_ARROW:
+        return "TOKEN_LEFT_ARROW";
+    case TOKEN_PIPE:
+        return "TOKEN_PIPE";
+    case TOKEN_PLUS_PLUS:
+        return "TOKEN_PLUS_PLUS";
+    case TOKEN_LPAREN:
+        return "TOKEN_LPAREN";
+    case TOKEN_RPAREN:
+        return "TOKEN_RPAREN";
+    case TOKEN_LBRACKET:
+        return "TOKEN_LBRACKET";
+    case TOKEN_RBRACKET:
+        return "TOKEN_RBRACKET";
+    case TOKEN_COLON:
+        return "TOKEN_COLON";
+    case TOKEN_COMMA:
+        return "TOKEN_COMMA";
+    case TOKEN_SEMICOLON:
+        return "TOKEN_SEMICOLON";
+    case TOKEN_DOT:
+        return "TOKEN_DOT";
+    case TOKEN_AT:
+        return "TOKEN_AT";
+    case TOKEN_UNDERSCORE:
+        return "TOKEN_UNDERSCORE";
+    case TOKEN_NEWLINE:
+        return "TOKEN_NEWLINE";
+    case TOKEN_INDENT:
+        return "TOKEN_INDENT";
+    case TOKEN_DEDENT:
+        return "TOKEN_DEDENT";
+    case TOKEN_ERROR:
+        return "TOKEN_ERROR";
+    default:
+        return "TOKEN_UNKNOWN";
     }
 }

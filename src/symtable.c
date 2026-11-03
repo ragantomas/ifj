@@ -36,3 +36,48 @@ bool symtable_init(Symtable *table, int capacity) {
         }
     }
 }
+
+void symtable_free(Symtable *table) {
+    if (table == NULL || table->items == NULL) {
+        return;
+    } else {
+        for (int i = 0; i < table->capacity; i++) {
+            if (table->items[i].key != NULL) {
+                free(table->items[i].key);
+            }
+
+            if (table->items[i].parameter_types != NULL) {
+                free(table->items[i].parameter_types);
+            }
+        }
+
+        free(table->items);
+        table->items = NULL;
+        table->capacity = 0;
+        table->count = 0;
+    }
+}
+
+SymtableItem *symtable_search(Symtable *table, const char *key) {
+    if (table == NULL || table->items == NULL || key == NULL) {
+        return NULL;
+    }
+
+    int hash = symtable_hash(key, table->capacity);
+
+    for (int i = 0; i < table->capacity; i++) {
+        int index = (hash + i) % table->capacity;
+
+        if (table->items[index].state == STATE_EMPTY) {
+            return NULL;
+        }
+
+        if (table->items[index].state == STATE_OCCUPIED) {
+            if (strcmp(table->items[index].key, key) == 0) {
+                return &table->items[index];
+            }
+        }
+    }
+
+    return NULL;
+}

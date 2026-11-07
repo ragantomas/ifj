@@ -81,3 +81,50 @@ SymtableItem *symtable_search(Symtable *table, const char *key) {
 
     return NULL;
 }
+
+SymtableItem *symtable_insert(Symtable *table, const char *key) {
+    if (table == NULL || table->items == NULL || key == NULL) {
+        return NULL;
+    } else {
+        int hash = symtable_hash(key, table->capacity);
+        int insert_index = -1;
+
+        for (int i = 0; i < table->capacity; i++) {
+            int index = (hash + i) % table->capacity;
+
+            if (table->items[index].state == STATE_OCCUPIED) {
+                if (strcmp(table->items[index].key, key) == 0) {
+                    return &table->items[index];
+                }
+            } else if (table->items[index].state == STATE_DELETED) {
+                if (insert_index == -1) {
+                    insert_index = index;
+                }
+            } else {
+                if (insert_index == -1) {
+                    insert_index = index;
+                }
+                break;
+            }
+        }
+
+        if (insert_index == -1) {
+            return NULL;
+        }
+
+        table->items[insert_index].key = (char *)malloc(strlen(key) + 1);
+
+        if (table->items[insert_index].key == NULL) {
+            return NULL;
+        }
+
+        strcpy(table->items[insert_index].key, key);
+
+        table->items[insert_index].state = STATE_OCCUPIED;
+        table->items[insert_index].parameter_types = NULL;
+        table->items[insert_index].parameter_count = 0;
+        table->count++;
+
+        return &table->items[insert_index];
+    }
+}

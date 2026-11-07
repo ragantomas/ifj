@@ -25,7 +25,7 @@ bool symtable_init(Symtable *table, int capacity) {
             table->capacity = capacity;
             table->count = 0;
 
-            for (size_t i = 0; i < capacity; i++) {
+            for (int i = 0; i < capacity; i++) {
                 table->items[i].state = STATE_EMPTY;
                 table->items[i].key = NULL;
                 table->items[i].parameter_types = NULL;
@@ -127,4 +127,26 @@ SymtableItem *symtable_insert(Symtable *table, const char *key) {
 
         return &table->items[insert_index];
     }
+}
+
+bool symtable_delete(Symtable *table, const char *key) {
+    SymtableItem *item = symtable_search(table, key);
+
+    if (item == NULL) {
+        return false;
+    }
+
+    free(item->key);
+    item->key = NULL;
+
+    if (item->parameter_types != NULL) {
+        free(item->parameter_types);
+        item->parameter_types = NULL;
+        item->parameter_count = 0;
+    }
+
+    item->state = STATE_DELETED;
+    table->count--;
+
+    return true;
 }

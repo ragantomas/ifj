@@ -11,19 +11,39 @@
 #define CODEGEN_H
 
 #include <stdio.h>
+#include <stdbool.h>
+#include <stddef.h>
 
-typedef struct ASTNode ASTNode;
+typedef struct ASTNode ASTNode; // Dopředná deklarace uzlu abstraktního syntaktického stromu.
 
-typedef struct
+typedef struct // Struktura uchovávající stav generátoru IFJcode26.
 {
     FILE *out;
     int label_counter;
+    int temp_counter;
 } Codegen;
 
-void codegen_init(Codegen *gen, FILE *out);
-void codegen_generate(Codegen *gen, ASTNode *root);
-void codegen_header(Codegen *gen);
-void codegen_emit_line(Codegen *gen, const char *line);
-int codegen_new_label(Codegen *gen);
+void codegen_init(Codegen *gen, FILE *out); // Inicializuje generátor a nastaví výstupní proud.
+
+void codegen_generate(Codegen *gen); // Spustí generování cílového kódu na základě AST.
+
+void codegen_header(Codegen *gen); // Vygeneruje hlavičku cílového kódu IFJcode26.
+
+void codegen_emit_line(Codegen *gen, const char *line); // Vypíše jeden řádek generovaného kódu.
+
+int codegen_new_label(Codegen *gen);              // Vytvoří nové jedinečné návěští a vrátí jeho číslo.
+void codegen_emit_label(Codegen *gen, int label); // Vygeneruje instrukci LABEL pro zadané návěští.
+
+int codegen_new_temp(Codegen *gen, char *buffer, size_t size);                 // Vytvoří novou dočasnou proměnnou a uloží její název do bufferu.
+void codegen_declare_variable(Codegen *gen, const char *name);                 // Vygeneruje deklaraci globální proměnné.
+void codegen_assign_int(Codegen *gen, const char *name, int value);            // Přiřadí celočíselnou hodnotu globální proměnné.
+void codegen_assign_string(Codegen *gen, const char *name, const char *value); // Přiřadí řetězcovou hodnotu globální proměnné.
+void codegen_assign_bool(Codegen *gen, const char *name, bool value);          // Přiřadí logickou hodnotu globální proměnné.
+void codegen_binary_op(                                                        // Vygeneruje binární operaci se dvěma operandy a cílovou proměnnou.
+    Codegen *gen,
+    const char *op,
+    const char *dest,
+    const char *left,
+    const char *right);
 
 #endif

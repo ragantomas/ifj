@@ -150,3 +150,41 @@ bool symtable_delete(Symtable *table, const char *key) {
 
     return true;
 }
+
+void scopestack_init(ScopeStack *stack) {
+    if (stack != NULL) {
+        stack->top = NULL;
+    }
+}
+
+bool scopestack_push(ScopeStack *stack, int capacity) {
+    if (stack != NULL && capacity > 0) {
+        ScopeNode *new_node = (ScopeNode *)malloc(sizeof(ScopeNode));
+
+        if (new_node == NULL) {
+            return false;
+        }
+
+        if (symtable_init(&new_node->table, capacity) == false) {
+            free(new_node);
+            return false;
+        } else {
+            new_node->next = stack->top;
+            stack->top = new_node;
+            return true;
+        }
+    } else {
+        return false;
+    }
+}
+
+void scopestack_pop(ScopeStack *stack) {
+    if (stack == NULL || stack->top == NULL) {
+        return;
+    } else {
+        ScopeNode *temp = stack->top;
+        stack->top = temp->next;
+        symtable_free(&temp->table);
+        free(temp);
+    }
+}

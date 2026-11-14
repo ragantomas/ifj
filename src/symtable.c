@@ -1,7 +1,17 @@
+/**
+ * @file symtable.c
+ * @brief Tabuľka symbolov pre jazyk IFJ26
+ *
+ * Projekt: Implementace překladače imperativního jazyka IFJ26
+ * Autori:
+ *   - xragant00 (Tomáš Ragan)
+ */
+
 #include "symtable.h"
 #include <stdlib.h>
 #include <string.h>
 
+// Výpočet indexu hashtable pomocou algoritmu DJB2
 int symtable_hash(const char *key, int capacity) {
     unsigned long hash = 5381;
     int c;
@@ -13,6 +23,7 @@ int symtable_hash(const char *key, int capacity) {
     return (int)(hash % (unsigned long)capacity);
 }
 
+// Inicializácia hashtable + alokácia poľa zadanej veľkosti
 bool symtable_init(Symtable *table, int capacity) {
     if (table == NULL || capacity <= 0) {
         return false;
@@ -37,6 +48,7 @@ bool symtable_init(Symtable *table, int capacity) {
     }
 }
 
+// Uvoľnenie vš. kľúčov, parametrov a poľa tabuľky
 void symtable_free(Symtable *table) {
     if (table == NULL || table->items == NULL) {
         return;
@@ -58,6 +70,7 @@ void symtable_free(Symtable *table) {
     }
 }
 
+// Vyhľadávanie položky v tabuľke podľa kľúča
 SymtableItem *symtable_search(Symtable *table, const char *key) {
     if (table == NULL || table->items == NULL || key == NULL) {
         return NULL;
@@ -82,6 +95,7 @@ SymtableItem *symtable_search(Symtable *table, const char *key) {
     return NULL;
 }
 
+// Vloženie nového symbolu do tabuľky/ vrátenie existujúceho ak sa kľúče zhodujú
 SymtableItem *symtable_insert(Symtable *table, const char *key) {
     if (table == NULL || table->items == NULL || key == NULL) {
         return NULL;
@@ -129,6 +143,7 @@ SymtableItem *symtable_insert(Symtable *table, const char *key) {
     }
 }
 
+// Odstránenie symbolu podľa kľúča (+ nastavenie STATE_DELETED)
 bool symtable_delete(Symtable *table, const char *key) {
     SymtableItem *item = symtable_search(table, key);
 
@@ -151,12 +166,14 @@ bool symtable_delete(Symtable *table, const char *key) {
     return true;
 }
 
+// Inicializácia prázdneho zásobníka
 void scopestack_init(ScopeStack *stack) {
     if (stack != NULL) {
         stack->top = NULL;
     }
 }
 
+// Vytvorenie novej tabuľky na vrchu zásobnika
 bool scopestack_push(ScopeStack *stack, int capacity) {
     if (stack != NULL && capacity > 0) {
         ScopeNode *new_node = (ScopeNode *)malloc(sizeof(ScopeNode));
@@ -178,6 +195,7 @@ bool scopestack_push(ScopeStack *stack, int capacity) {
     }
 }
 
+// Odstránenie a uvoľnenie najvrchnejšej tabuľky
 void scopestack_pop(ScopeStack *stack) {
     if (stack == NULL || stack->top == NULL) {
         return;
@@ -186,5 +204,55 @@ void scopestack_pop(ScopeStack *stack) {
         stack->top = temp->next;
         symtable_free(&temp->table);
         free(temp);
+    }
+}
+
+// Postupné vyprázdnenie a uvolneine celého zásobnika tabuľky
+void scopestack_free(ScopeStack *stack) {
+    if (stack == NULL) {
+        return;
+    } else {
+        while (stack->top != NULL) {
+            scopestack_pop(stack);
+        }
+    }
+}
+
+// Vyhľadávanie symbolu iba v tabuľke na vrchu zásobnika
+SymtableItem *scopestack_search_active(ScopeStack *stack, const char *key) {
+    if (stack == NULL || stack->top == NULL || key == NULL) {
+        return NULL;
+    } else {
+        return symtable_search(&stack->top->table, key);
+    }
+}
+
+// Vyhľadávanie symbolu od najvrchnejšej (aktívnej) tabuľky až po úplny koniec zásobnika
+SymtableItem *scopestack_search_all(ScopeStack *stack, const char *key) {
+    if (stack == NULL || key == NULL) {
+        return NULL;
+    } else {
+        ScopeNode *current = stack->top;
+
+        while (current != NULL) {
+            SymtableItem *item = symtable_search(&current->table, key);
+
+            if (item != NULL) {
+                return item;
+            } else {
+                current = current->next;
+            }
+        }
+
+        return NULL;
+    }
+}
+
+// Vloženie symbolu do aktuálnej tabuľky
+SymtableItem *scopestack_insert(ScopeStack *stack, const char *key) {
+    if (stack == NULL || stack->top == NULL || key == NULL) {
+        return NULL;
+    } else {
+        return symtable_insert(&stack->top->table, key);
     }
 }

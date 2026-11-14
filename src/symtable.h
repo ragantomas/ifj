@@ -87,7 +87,7 @@ void scopestack_free(ScopeStack *stack);
 SymtableItem *scopestack_search_active(ScopeStack *stack, const char *key);
 
 // Vyhľadávanie od vrchného/ aktivného až po koniec
-SymtableItem *scopestach_search_all(ScopeStack *stack, const char *key);
+SymtableItem *scopestack_search_all(ScopeStack *stack, const char *key);
 
 // Vloženie symbolu do aktuálneho zásobnika
 SymtableItem *scopestack_insert(ScopeStack *stack, const char *key);

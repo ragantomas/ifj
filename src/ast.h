@@ -64,59 +64,99 @@ struct AstNode {
     union {
         // NODE_PROGRAM
         struct {
-
+            AstNode **functions;
+            int func_count;
+            int func_capacity;
         } Program;
+
         // NODE_FUNC_DEF
         struct {
-
+            char *name;
+            bool is_main;
+            AstNode **params; // pole uzlů NODE_PARAM
+            int param_count;
+            int param_capacity;
+            AstDataType return_type;
+            AstNodeType *body; // vždy NODE_BLOCK
         } FuncDef;
+
         // NODE_PARAM
         struct {
-
+            char *name;
+            AstDataType type;
         } Param;
+
         // NODE_BLOCK
         struct {
-
+            AstNode **stmts;
+            int stmts_count;
+            int stmts_capacity;
         } Block;
+
         // NODE_VAR_DECL
         struct {
-
+            char *name;
+            bool is_mutable;
+            AstDataType declared_type;
+            AstNode *expr;
         } VarDecl;
+
         // NODE_ASSIGN
         struct {
-
+            char *name;
+            AstNode *value;
         } Assign;
+
         // NODE_IF
         struct {
-
+            AstNode *cond;
+            AstNode *then_block;
+            AstNode *else_block;
         } IfStmt;
+
         // NODE_WHILE
         struct {
-
+            AstNode *cond;
+            AstNode *body;
         } WhileStmt;
+
         // NODE_RETURN
         struct {
-
+            AstNode *expr;
         } ReturnStmt;
+
         // NODE_FUNC_CALL
         struct {
-
+            char *func_name;
+            AstNode **args;
+            int arg_count;
+            int arg_capacity;
         } FuncCall;
+
         // NODE_BIN_OP
         struct {
-
+            AstOpType op;
+            AstNode *left;
+            AstNode *right;
         } BinOp;
+
         // NODE_UNARY_OP
         struct {
-
+            AstOpType op;
+            AstNode *operand;
         } UnaryOp;
+
         // NODE_LITERAL
         struct {
-
+            AstDataType type;
+            long long int_val;
+            double double_val;
+            char *string_val;
         } Literal;
+
         // NODE_VAR_REF
         struct {
-
+            char *name;
         } VarRef;
     } data;
 };

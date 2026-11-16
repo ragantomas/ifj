@@ -25,7 +25,7 @@ typedef enum {
 // typy uzlů AST
 typedef enum {
     NODE_PROGRAM,   // kořen
-    NODE_FUND_DEF,  // definice funkce
+    NODE_FUNC_DEF,  // definice funkce
     NODE_PARAM,     // parametr
     NODE_BLOCK,     // odsazený blok příkazů
     NODE_VAR_DECL,  // definice nové proměnné
@@ -55,4 +55,69 @@ typedef enum {
     OP_UNARY_MINUS // unarni
 } AstOpType;
 
+typedef struct AstNode AstNode;
+
+struct AstNode {
+    AstNodeType type;
+    int line; // číslo řádku ve zdrojovem kodu, pro hlášení chyb
+
+    union {
+        // NODE_PROGRAM
+        struct {
+
+        } Program;
+        // NODE_FUNC_DEF
+        struct {
+
+        } FuncDef;
+        // NODE_PARAM
+        struct {
+
+        } Param;
+        // NODE_BLOCK
+        struct {
+
+        } Block;
+        // NODE_VAR_DECL
+        struct {
+
+        } VarDecl;
+        // NODE_ASSIGN
+        struct {
+
+        } Assign;
+        // NODE_IF
+        struct {
+
+        } IfStmt;
+        // NODE_WHILE
+        struct {
+
+        } WhileStmt;
+        // NODE_RETURN
+        struct {
+
+        } ReturnStmt;
+        // NODE_FUNC_CALL
+        struct {
+
+        } FuncCall;
+        // NODE_BIN_OP
+        struct {
+
+        } BinOp;
+        // NODE_UNARY_OP
+        struct {
+
+        } UnaryOp;
+        // NODE_LITERAL
+        struct {
+
+        } Literal;
+        // NODE_VAR_REF
+        struct {
+
+        } VarRef;
+    } data;
+};
 #endif // AST_H

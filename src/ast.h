@@ -160,4 +160,21 @@ struct AstNode {
         } VarRef;
     } data;
 };
+
+// vytvoří nový uzel AST
+AstNode *ast_create_node(AstNodeType type, int line);
+// uvolnění stromu
+void ast_free(AstNode *node);
+
+// přidání funkce do dyn. pole pod NODE_PROGRAM
+bool ast_program_add_func(AstNode *prog, AstNode *func);
+
+// přidání parametru do func_def
+bool ast_func_add_param(AstNode *func, AstNode *param);
+
+// přidání statementu do bloku
+bool ast_block_add_stmt(AstNode *block, AstNode *stmt);
+
+// přidání argumentu do func_call
+bool ast_fcall_add_arg(AstNode *fcall, AstNode *arg);
 #endif // AST_H

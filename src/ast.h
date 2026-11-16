@@ -22,23 +22,25 @@ typedef enum {
     AST_TYPE_BOOL // dostupný až v rozšíření BOOLTHEN, check soubor jestli implementováno
 } AstDataType;
 
+// typy uzlů AST
 typedef enum {
-    NODE_PROGRAM,
-    NODE_FUND_DEF,
-    NODE_PARAM,
-    NODE_BLOCK,
-    NODE_VAR_DECL,
-    NODE_ASSIGN,
-    NODE_IF,
-    NODE_WHILE,
-    NODE_RETURN,
-    NODE_FUNC_CALL,
-    NODE_BIN_OP,
-    NODE_UNARY_OP,
-    NODE_LITERAL,
-    NODE_VAR_REF
+    NODE_PROGRAM,   // kořen
+    NODE_FUND_DEF,  // definice funkce
+    NODE_PARAM,     // parametr
+    NODE_BLOCK,     // odsazený blok příkazů
+    NODE_VAR_DECL,  // definice nové proměnné
+    NODE_ASSIGN,    // přiřazení hodnoty do proměnné
+    NODE_IF,        // podmínka if
+    NODE_WHILE,     // cyklus while
+    NODE_RETURN,    // návrat z funkce
+    NODE_FUNC_CALL, // volání funkce
+    NODE_BIN_OP,    // binární operace
+    NODE_UNARY_OP,  // unární operace
+    NODE_LITERAL,   // konstanta
+    NODE_VAR_REF    // odkaz na proměnnou
 } AstNodeType;
 
+// typy operátorů
 typedef enum {
     OP_ADD,
     OP_SUB,
@@ -52,4 +54,5 @@ typedef enum {
     OP_GTE,        // >=
     OP_UNARY_MINUS // unarni
 } AstOpType;
+
 #endif // AST_H

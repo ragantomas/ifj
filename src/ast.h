@@ -1,6 +1,6 @@
 /**
  * @file ast.h
- * @brief Rozhraní pro abstraktní syntaktický strom pre jazyk IFJ26
+ * @brief Rozhraní pro abstraktní syntaktický strom pro jazyk IFJ26
  *
  * Projekt: Implementace překladače imperativního jazyka IFJ26
  * Autori:

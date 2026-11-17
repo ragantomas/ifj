@@ -20,6 +20,54 @@ AstNode *ast_create_node(AstNodeType type, int line) {
     return node;
 }
 
+// pomocná funkce pro zvětšování pole ukazatelů
+bool array_push(AstNode ***array, int *count, int *capacity, AstNode *item) {
+    if (*count >= *capacity) {
+        int new_capacity;
+        if (*capacity == 0) {
+            new_capacity = 8;
+        } else {
+            new_capacity = *capacity * 2;
+        }
+        AstNode **new_arr = realloc(*array, sizeof(AstNode *) * new_capacity);
+        if (!new_arr) {
+            return false; // selhala alokace
+        }
+        *array = new_arr;
+        *capacity = new_capacity;
+    }
+    (*array)[(*count)++] = item;
+    return true;
+}
+
+bool ast_program_add_func(AstNode *prog, AstNode *func) {
+    if (!prog || prog->type != NODE_PROGRAM || !func)
+        return false;
+    return array_push(&prog->data.Program.functions, &prog->data.Program.func_count,
+                      &prog->data.Program.func_capacity, func);
+}
+
+bool ast_func_add_param(AstNode *func, AstNode *param) {
+    if (!func || func->type != NODE_FUNC_DEF || !param)
+        return false;
+    return array_push(&func->data.FuncDef.params, &func->data.FuncDef.param_count,
+                      &func->data.FuncDef.param_capacity, param);
+}
+
+bool ast_block_add_stmt(AstNode *block, AstNode *stmt) {
+    if (!block || block->type != NODE_BLOCK || !stmt)
+        return false;
+    return array_push(&block->data.Block.stmts, &block->data.Block.stmts_count,
+                      &block->data.Block.stmts_capacity, stmt);
+}
+
+bool ast_fcall_add_arg(AstNode *fcall, AstNode *arg) {
+    if (!fcall || fcall->type != NODE_FUNC_CALL || !arg) {
+        return false;
+    }
+    return array_push(&fcall->data.FuncCall.args, &fcall->data.FuncCall.arg_count,
+                      &fcall->data.FuncCall.arg_capacity, arg);
+}
 void ast_free(AstNode *node) {
     if (!node) {
         return;

@@ -70,3 +70,162 @@ void semantic_free(SemanticContext *ctx) {
         ctx->stack = NULL;
     }
 }
+
+SemanticError builtins(Symtable *table) {
+    if (table == NULL) {
+        return ERR_INTERNAL;
+    }
+
+    SymtableItem *item;
+
+    item = symtable_insert(table, "readLine");
+    if (item == NULL) {
+        return ERR_INTERNAL;
+    } else {
+        item->kind = KIND_FUNCTION;
+        item->is_editable = false;
+        item->data_type = TYPE_STRING;
+    }
+
+    item = symtable_insert(table, "readInt");
+    if (item == NULL) {
+        return ERR_INTERNAL;
+    } else {
+        item->kind = KIND_FUNCTION;
+        item->is_editable = false;
+        item->data_type = TYPE_INT;
+    }
+
+    item = symtable_insert(table, "readDouble");
+    if (item == NULL) {
+        return ERR_INTERNAL;
+    } else {
+        item->kind = KIND_FUNCTION;
+        item->is_editable = false;
+        item->data_type = TYPE_DOUBLE;
+    }
+
+    item = symtable_insert(table, "print");
+    if (item == NULL) {
+        return ERR_INTERNAL;
+    } else {
+        item->kind = KIND_FUNCTION;
+        item->is_editable = false;
+        item->data_type = TYPE_UNIT;
+        item->parameter_count = 1;
+        item->parameter_types = (DataType *)malloc(1 * sizeof(DataType));
+
+        if (item->parameter_types == NULL) {
+            return ERR_INTERNAL;
+        }
+
+        item->parameter_types[0] = TYPE_ANY;
+    }
+
+    item = symtable_insert(table, "toStr");
+    if (item == NULL) {
+        return ERR_INTERNAL;
+    } else {
+        item->kind = KIND_FUNCTION;
+        item->is_editable = false;
+        item->data_type = TYPE_STRING;
+        item->parameter_count = 1;
+        item->parameter_types = (DataType *)malloc(1 * sizeof(DataType));
+
+        if (item->parameter_types == NULL) {
+            return ERR_INTERNAL;
+        }
+
+        item->parameter_types[0] = TYPE_ANY;
+    }
+
+    item = symtable_insert(table, "toInt");
+    if (item == NULL) {
+        return ERR_INTERNAL;
+    } else {
+        item->kind = KIND_FUNCTION;
+        item->is_editable = false;
+        item->data_type = TYPE_INT;
+        item->parameter_count = 1;
+        item->parameter_types = (DataType *)malloc(1 * sizeof(DataType));
+
+        if (item->parameter_types == NULL) {
+            return ERR_INTERNAL;
+        }
+
+        item->parameter_types[0] = TYPE_DOUBLE;
+    }
+
+    item = symtable_insert(table, "strLength");
+    if (item == NULL) {
+        return ERR_INTERNAL;
+    } else {
+        item->kind = KIND_FUNCTION;
+        item->is_editable = false;
+        item->data_type = TYPE_INT;
+        item->parameter_count = 1;
+        item->parameter_types = (DataType *)malloc(1 * sizeof(DataType));
+
+        if (item->parameter_types == NULL) {
+            return ERR_INTERNAL;
+        }
+
+        item->parameter_types[0] = TYPE_STRING;
+    }
+
+    item = symtable_insert(table, "chr");
+    if (item == NULL) {
+        return ERR_INTERNAL;
+    } else {
+        item->kind = KIND_FUNCTION;
+        item->is_editable = false;
+        item->data_type = TYPE_STRING;
+        item->parameter_count = 1;
+        item->parameter_types = (DataType *)malloc(1 * sizeof(DataType));
+
+        if (item->parameter_types == NULL) {
+            return ERR_INTERNAL;
+        }
+
+        item->parameter_types[0] = TYPE_INT;
+    }
+
+    item = symtable_insert(table, "ord");
+    if (item == NULL) {
+        return ERR_INTERNAL;
+    } else {
+        item->kind = KIND_FUNCTION;
+        item->is_editable = false;
+        item->data_type = TYPE_INT;
+        item->parameter_count = 2;
+        item->parameter_types = (DataType *)malloc(2 * sizeof(DataType));
+
+        if (item->parameter_types == NULL) {
+            return ERR_INTERNAL;
+        }
+
+        item->parameter_types[0] = TYPE_STRING;
+        item->parameter_types[1] = TYPE_INT;
+    }
+
+    item = symtable_insert(table, "substr");
+    if (item == NULL) {
+        return ERR_INTERNAL;
+    } else {
+        item->kind = KIND_FUNCTION;
+        item->is_editable = false;
+        item->data_type = TYPE_STRING;
+        item->parameter_count = 3;
+        item->parameter_types = (DataType *)malloc(3 * sizeof(DataType));
+
+        if (item->parameter_types == NULL) {
+            return ERR_INTERNAL;
+        }
+
+        item->parameter_types[0] = TYPE_STRING;
+        item->parameter_types[1] = TYPE_INT;
+        item->parameter_types[2] = TYPE_INT;
+    }
+
+    return SEM_OK;
+}

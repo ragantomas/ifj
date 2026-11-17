@@ -96,7 +96,7 @@ struct AstNode {
         // NODE_VAR_DECL
         struct {
             char *name;
-            bool is_mutable;
+            bool is_mutable; // true = var, false = val
             AstDataType declared_type;
             AstNode *expr;
         } VarDecl;

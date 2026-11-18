@@ -10,6 +10,7 @@
 #include "semantic.h"
 #include <stdlib.h>
 
+// Inicializácia kontextu sémantického analyzátora
 SemanticError semantic_init(SemanticContext *ctx) {
     if (ctx == NULL) {
         return ERR_INTERNAL;
@@ -18,6 +19,9 @@ SemanticError semantic_init(SemanticContext *ctx) {
     ctx->symtable = NULL;
     ctx->stack = NULL;
     ctx->current_return_type = TYPE_UNKNOWN;
+    ctx->has_main = false;
+    ctx->has_explicit_return = false;
+    ctx->has_return = false;
 
     ctx->symtable = (Symtable *)malloc(sizeof(Symtable));
 
@@ -53,6 +57,7 @@ SemanticError semantic_init(SemanticContext *ctx) {
     return SEM_OK;
 }
 
+// Uvoľnenie kontextu
 void semantic_free(SemanticContext *ctx) {
     if (ctx == NULL) {
         return;
@@ -71,6 +76,7 @@ void semantic_free(SemanticContext *ctx) {
     }
 }
 
+// Registrácia vstavaných funkcií
 SemanticError builtins(Symtable *table) {
     if (table == NULL) {
         return ERR_INTERNAL;
@@ -228,4 +234,32 @@ SemanticError builtins(Symtable *table) {
     }
 
     return SEM_OK;
+}
+
+bool semantic_typecheck(DataType target, DataType source) {
+    if (target == TYPE_UNKNOWN || source == TYPE_UNKNOWN || source == TYPE_ANY) {
+        return false;
+    } else if (target == TYPE_BOOL || source == TYPE_BOOL) {
+        return false;
+    } else if (target == TYPE_ANY) {
+        return true;
+    } else if (target == source) {
+        return true;
+    } else if (target == TYPE_DOUBLE && source == TYPE_INT) {
+        return true;
+    } else {
+        return false;
+    }
+}
+
+SemanticError semantic_check_unary(AstOpType op, DataType operand, DataType *result) {
+    if (result == NULL) {
+        return ERR_INTERNAL;
+    } else if (op == OP_UNARY_MINUS && (operand == TYPE_INT || operand == TYPE_DOUBLE)) {
+        *result = operand;
+        return SEM_OK;
+    } else {
+        *result = TYPE_UNKNOWN;
+        return SEM_ERR_TYPE;
+    }
 }

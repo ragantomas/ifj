@@ -30,7 +30,25 @@ typedef struct {
     Symtable *symtable;
     ScopeStack *stack;
     DataType current_return_type;
+    bool has_main;            // Či sa v programe nachádza funkcia @main
+    bool has_explicit_return; // Či ma funkcia v hlavičke zapísaný návratovy typ
+    bool has_return;          // Či sa v tele funkcie nachádza return
 } SemanticContext;
+
+// PO MERGNUTI DO MAIN NAHRADIŤ #include "AST.H"!!!
+typedef enum {
+    OP_ADD,
+    OP_SUB,
+    OP_MUL,
+    OP_DIV,
+    OP_EQ,
+    OP_NEQ,
+    OP_LT,         // <
+    OP_LTE,        // <=
+    OP_GT,         // >
+    OP_GTE,        // >=
+    OP_UNARY_MINUS // unarni
+} AstOpType;
 
 // Inicializácia kontextu
 SemanticError semantic_init(SemanticContext *ctx);
@@ -40,5 +58,12 @@ void semantic_free(SemanticContext *ctx);
 
 // Registrácia vstavaných funkcií
 SemanticError builtins(Symtable *table);
+
+// Kontrola typovej kompatibility
+bool semantic_typecheck(DataType target, DataType source);
+
+SemanticError semantic_check_unary(AstOpType op, DataType operand, DataType *result);
+
+SemanticError semantic_check_binary(AstOpType op, DataType left, DataType right, DataType *result);
 
 #endif

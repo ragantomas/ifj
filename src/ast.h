@@ -77,7 +77,7 @@ struct AstNode {
             int param_count;
             int param_capacity;
             AstDataType return_type;
-            AstNodeType *body; // vždy NODE_BLOCK
+            AstNode *body; // vždy NODE_BLOCK
         } FuncDef;
 
         // NODE_PARAM

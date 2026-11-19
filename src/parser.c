@@ -10,6 +10,7 @@
 #include "parser.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 bool parser_init(Parser *parser, FILE *source) {
     if (!parser || !source)

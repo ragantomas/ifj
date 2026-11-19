@@ -49,8 +49,7 @@ void codegen_assign_string(Codegen *gen, const char *name,
                            const char *value); // Přiřadí řetězcovou hodnotu globální proměnné.
 void codegen_assign_bool(Codegen *gen, const char *name,
                          bool value); // Přiřadí logickou hodnotu globální proměnné.
-void codegen_binary_op(               // Vygeneruje binární operaci se dvěma operandy a
-                                      // cílovou proměnnou.
+void codegen_binary_op(               // Vygeneruje binární operaci se dvěma operandy a cílovou proměnnou.
     Codegen *gen, const char *op, const char *dest, const char *left, const char *right);
 bool codegen_escape_string( // Escape řetězců
     const char *input, char *output, size_t output_size);

@@ -14,7 +14,7 @@
 bool parser_init(Parser *parser, FILE *source) {
     if (!parser || !source)
         return false;
-    memset(parser, 0, sizeof(parser));
+    memset(parser, 0, sizeof(Parser));
     parser->has_peek = false;
     parser->error_code = 0;
 
@@ -70,7 +70,6 @@ Token *parser_peek(Parser *parser) {
         parser->peek = get_next_token();
         if (parser->peek.type == TOKEN_ERROR) {
             // CHYBA 1 ?
-            return false;
         }
         parser->has_peek = true;
     }

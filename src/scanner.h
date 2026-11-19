@@ -1,5 +1,5 @@
 /**
- * @file scanner.c
+ * @file scanner.h
  * @brief Rozhraní lexikálního analyzátoru pro jazyk IFJ26
  *
  * Projekt: Implementace překladače imperativního jazyka IFJ26

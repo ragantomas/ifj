@@ -15,9 +15,6 @@
 #include <stddef.h>
 #include <stdio.h>
 
-typedef struct AstNode
-    AstNode; // Dopředná deklarace uzlu abstraktního syntaktického stromu.
-
 typedef struct // Struktura uchovávající stav generátoru IFJcode26.
 {
     FILE *out;

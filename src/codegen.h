@@ -13,8 +13,9 @@
 #include <stdio.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include "ast.h"
 
-typedef struct ASTNode ASTNode; // Dopředná deklarace uzlu abstraktního syntaktického stromu.
+typedef struct AstNode AstNode; // Dopředná deklarace uzlu abstraktního syntaktického stromu.
 
 typedef struct // Struktura uchovávající stav generátoru IFJcode26.
 {
@@ -22,6 +23,10 @@ typedef struct // Struktura uchovávající stav generátoru IFJcode26.
     int label_counter;
     int temp_counter;
 } Codegen;
+bool codegen_escape_string(
+    const char *input,
+    char *output,
+    size_t output_size);
 
 void codegen_init(Codegen *gen, FILE *out); // Inicializuje generátor a nastaví výstupní proud.
 
@@ -35,7 +40,7 @@ int codegen_new_label(Codegen *gen);              // Vytvoří nové jedinečné
 void codegen_emit_label(Codegen *gen, int label); // Vygeneruje instrukci LABEL pro zadané návěští.
 
 int codegen_new_temp(Codegen *gen, char *buffer, size_t size);                 // Vytvoří novou dočasnou proměnnou a uloží její název do bufferu.
-void codegen_declare_variable(Codegen *gen, const char *name);                 // Vygeneruje deklaraci globální proměnné.
+bool codegen_declare_variable(Codegen *gen, const char *name);                 // Vygeneruje deklaraci globální proměnné.
 void codegen_assign_int(Codegen *gen, const char *name, int value);            // Přiřadí celočíselnou hodnotu globální proměnné.
 void codegen_assign_string(Codegen *gen, const char *name, const char *value); // Přiřadí řetězcovou hodnotu globální proměnné.
 void codegen_assign_bool(Codegen *gen, const char *name, bool value);          // Přiřadí logickou hodnotu globální proměnné.
@@ -45,5 +50,8 @@ void codegen_binary_op(                                                        /
     const char *dest,
     const char *left,
     const char *right);
-
+bool codegen_escape_string( // Escape řetězců
+    const char *input,
+    char *output,
+    size_t output_size);
 #endif

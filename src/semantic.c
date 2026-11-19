@@ -1,6 +1,6 @@
 /**
  * @file semantic.c
- * @brief Rozhranie pre sémanticky analyzátor
+ * @brief Implementácia sémantického analyzátora
  *
  * Projekt: Implementace překladače imperativního jazyka IFJ26
  * Autori:
@@ -236,6 +236,7 @@ SemanticError builtins(Symtable *table) {
     return SEM_OK;
 }
 
+// Overenie typovej kompatibility pri priradení/ iniciálizácii/ volaní funkcie
 bool semantic_typecheck(DataType target, DataType source) {
     if (target == TYPE_UNKNOWN || source == TYPE_UNKNOWN || source == TYPE_ANY) {
         return false;
@@ -252,6 +253,7 @@ bool semantic_typecheck(DataType target, DataType source) {
     }
 }
 
+// Kontrola typu unárneho operátora + určenie výsledného typu výrazu
 SemanticError semantic_check_unary(AstOpType op, DataType operand, DataType *result) {
     if (result == NULL) {
         return ERR_INTERNAL;
@@ -261,5 +263,92 @@ SemanticError semantic_check_unary(AstOpType op, DataType operand, DataType *res
     } else {
         *result = TYPE_UNKNOWN;
         return SEM_ERR_TYPE;
+    }
+}
+
+// Kontrola typu operandov pre binárny operátor + určenie výsledneho typu výrazu
+SemanticError semantic_check_binary(AstOpType op, DataType left, DataType right, DataType *result) {
+    if (result == NULL) {
+        return ERR_INTERNAL;
+    }
+
+    *result = TYPE_UNKNOWN;
+
+    if (left == TYPE_UNKNOWN || left == TYPE_ANY || left == TYPE_BOOL) {
+        return SEM_ERR_TYPE;
+    } else if (right == TYPE_UNKNOWN || right == TYPE_ANY || right == TYPE_BOOL) {
+        return SEM_ERR_TYPE;
+    }
+
+    switch (op) {
+    case OP_ADD:
+        if (left == TYPE_INT && right == TYPE_INT) {
+            *result = TYPE_INT;
+            return SEM_OK;
+        } else if (left == TYPE_DOUBLE && right == TYPE_DOUBLE) {
+            *result = TYPE_DOUBLE;
+            return SEM_OK;
+        } else if (left == TYPE_STRING && right == TYPE_STRING) {
+            *result = TYPE_STRING;
+            return SEM_OK;
+        } else if ((left == TYPE_DOUBLE && right == TYPE_INT) ||
+                   (left == TYPE_INT && right == TYPE_DOUBLE)) {
+            *result = TYPE_DOUBLE;
+            return SEM_OK;
+        } else {
+            return SEM_ERR_TYPE;
+        }
+
+    case OP_SUB:
+    case OP_MUL:
+    case OP_DIV:
+        if (left == TYPE_INT && right == TYPE_INT) {
+            *result = TYPE_INT;
+            return SEM_OK;
+        } else if (left == TYPE_DOUBLE && right == TYPE_DOUBLE) {
+            *result = TYPE_DOUBLE;
+            return SEM_OK;
+        } else if ((left == TYPE_DOUBLE && right == TYPE_INT) ||
+                   (left == TYPE_INT && right == TYPE_DOUBLE)) {
+            *result = TYPE_DOUBLE;
+            return SEM_OK;
+        } else {
+            return SEM_ERR_TYPE;
+        }
+
+    case OP_LT:
+    case OP_LTE:
+    case OP_GT:
+    case OP_GTE:
+        if ((left == TYPE_DOUBLE && right == TYPE_DOUBLE) ||
+            (left == TYPE_STRING && right == TYPE_STRING)) {
+            *result = TYPE_BOOL;
+            return SEM_OK;
+        } else if ((left == TYPE_INT && right == TYPE_DOUBLE) ||
+                   (left == TYPE_DOUBLE && right == TYPE_INT)) {
+            *result = TYPE_BOOL;
+            return SEM_OK;
+        } else if (left == TYPE_INT && right == TYPE_INT) {
+            *result = TYPE_BOOL;
+            return SEM_OK;
+        } else {
+            return SEM_ERR_TYPE;
+        }
+
+    case OP_EQ:
+    case OP_NEQ:
+        if (left == right) {
+            *result = TYPE_BOOL;
+            return SEM_OK;
+        } else if ((left == TYPE_INT && right == TYPE_DOUBLE) ||
+                   (left == TYPE_DOUBLE && right == TYPE_INT)) {
+            *result = TYPE_BOOL;
+            return SEM_OK;
+        } else {
+            return SEM_ERR_TYPE;
+        }
+
+    default:
+        return ERR_INTERNAL;
     }
 }

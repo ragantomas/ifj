@@ -171,15 +171,17 @@ static TokenType get_keyword_type(const char *s) {
 }
 
 // Zpracovani mezer na zacatku radku a generovani INDENT/DEDENT
-// Ignoruje prazdne radky a radky pouze s komentari
+// Ignoruje prazdne a radky pouze s komentari
 static bool handle_indentation(Token *tok) {
+    int spaces = 0;
+    bool after_comment = false;
     while (1) {
-        int spaces = 0;
         int c;
 
         while ((c = read_char()) != EOF) {
             if (c == ' ') {
-                spaces++;
+                if (!after_comment)
+                    spaces++;
             } else if (c == '\t') {
                 error_lex("Tabulator na zacatku radku neni povolen");
             } else {
@@ -187,7 +189,7 @@ static bool handle_indentation(Token *tok) {
             }
         }
 
-        // Konec souboru na zacatku radku
+        // Na zacatku radku konec souboru
         if (c == EOF) {
             if (indent_top > 0) {
                 indent_top--;
@@ -212,29 +214,37 @@ static bool handle_indentation(Token *tok) {
 
         if (c == '\n') {
             current_line++;
+            spaces = 0;
+            after_comment = false;
             continue; // prazdne radky nemeni uroven odsazeni
         }
 
-        // Kontrola radku obsahujicich pouze komentar
+        // Radky obsahujici pouze komentar
         if (c == '/') {
             int c2 = read_char();
             if (c2 == '/') {
-                // Radkovy komentar - preskoci cely radek
+                // Radkovy komentar (preskocit radek)
                 while ((c = read_char()) != EOF && c != '\n')
                     ;
-                if (c == '\n')
+                if (c == '\n') {
                     current_line++;
+                    spaces = 0;
+                    after_comment = false;
+                }
                 continue;
             } else if (c2 == '*') {
                 // Blokovy komentar
                 int depth = 1;
+                bool had_nl = false;
+
                 while (depth > 0) {
                     int b = read_char();
                     if (b == EOF)
                         error_lex("Neukonceny blokovy komentar");
-                    if (b == '\n')
+                    if (b == '\n') {
                         current_line++;
-                    else if (b == '/') {
+                        had_nl = true;
+                    } else if (b == '/') {
                         int b2 = read_char();
                         if (b2 == '*')
                             depth++;
@@ -248,6 +258,10 @@ static bool handle_indentation(Token *tok) {
                             unread_char(b2);
                     }
                 }
+                if (had_nl) {
+                    spaces = 0;
+                }
+                after_comment = true;
                 continue;
             } else {
                 unread_char(c2);
@@ -521,9 +535,9 @@ Token get_next_token(void) {
             if (c != '.') {
                 while ((c = read_char()) != EOF) {
                     if (isdigit(c)) {
-                        if (starts_with_zero && sb.len == 1 && prev == '0') {
+                        if (starts_with_zero && sb.len == 1) {
                             strbuf_free(&sb);
-                            error_lex("Nenulovy int nesmi zacinat nulou (napr. 0123)");
+                            error_lex("Nenulovy int nesmi zacinat nulou");
                         }
                         strbuf_append(&sb, (char)c);
                         prev = (char)c;
@@ -546,9 +560,10 @@ Token get_next_token(void) {
             // Desetinna cast
             if (c == '.') {
                 is_double = true;
-                strbuf_append(&sb, '.');
+                if (sb.len == 0 || sb.buf[sb.len - 1] != '.') {
+                    strbuf_append(&sb, '.');
+                }
                 prev = '.';
-
                 int next_d = read_char();
                 if (!isdigit(next_d)) {
                     strbuf_free(&sb);

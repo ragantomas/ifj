@@ -52,4 +52,6 @@ SemanticError semantic_check_unary(AstOpType op, DataType operand, DataType *res
 
 SemanticError semantic_check_binary(AstOpType op, DataType left, DataType right, DataType *result);
 
+SemanticError semantic_analyze(SemanticContext *ctx, AstNode *root);
+
 #endif

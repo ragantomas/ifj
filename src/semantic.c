@@ -396,6 +396,10 @@ static SemanticError semantic_reg_func(SemanticContext *ctx, AstNode *program) {
             return SEM_ERR_REDEF;
         }
 
+        if (func->data.FuncDef.return_type == AST_TYPE_BOOL) {
+            return SEM_ERR_TYPE;
+        }
+
         if (func->data.FuncDef.is_main == true) {
             if (ctx->has_main == true) {
                 return SEM_ERR_REDEF;
@@ -412,6 +416,27 @@ static SemanticError semantic_reg_func(SemanticContext *ctx, AstNode *program) {
             }
         }
 
+        SymtableItem *item = symtable_insert(ctx->symtable, func->data.FuncDef.name);
+
+        if (item == NULL) {
+            return ERR_INTERNAL;
+        }
+
+        item->kind = KIND_FUNCTION;
+        item->is_editable = false;
+        item->data_type = ast_type_to_datatype(func->data.FuncDef.return_type);
+        item->parameter_count = func->data.FuncDef.param_count;
+
+        if (item->parameter_count > 0) {
+            item->parameter_types = (DataType *)malloc(item->parameter_count * sizeof(DataType));
+
+            if (item->parameter_types == NULL) {
+                return ERR_INTERNAL;
+            }
+        } else {
+            item->parameter_types = NULL;
+        }
+
         for (int j = 0; j < func->data.FuncDef.param_count; j++) {
             AstNode *param = func->data.FuncDef.params[j];
 
@@ -425,6 +450,8 @@ static SemanticError semantic_reg_func(SemanticContext *ctx, AstNode *program) {
                 return SEM_ERR_TYPE;
             }
 
+            item->parameter_types[j] = param_type;
+
             for (int k = 0; k < j; k++) {
                 AstNode *prev_param = func->data.FuncDef.params[k];
                 if (strcmp(param->data.Param.name, prev_param->data.Param.name) == 0) {
@@ -433,3 +460,117 @@ static SemanticError semantic_reg_func(SemanticContext *ctx, AstNode *program) {
             }
         }
     }
+
+    if (!ctx->has_main) {
+        return SEM_ERR_UNDEF;
+    }
+
+    return SEM_OK;
+}
+
+SemanticError semantic_analyze(SemanticContext *ctx, AstNode *root) {
+    if (ctx == NULL || root == NULL) {
+        return ERR_INTERNAL;
+    }
+
+    SemanticError err = semantic_reg_func(ctx, root);
+
+    if (err != SEM_OK) {
+        return err;
+    }
+
+    return SEM_OK;
+}
+
+static SemanticError semantic_check_expr(SemanticContext *ctx, AstNode *expr, DataType *result) {
+    if (ctx == NULL || expr == NULL || result == NULL) {
+        return ERR_INTERNAL;
+    }
+
+    *result = TYPE_UNKNOWN;
+
+    switch (expr->type) {
+    case NODE_LITERAL: {
+        DataType lit_type = ast_type_to_datatype(expr->data.Literal.type);
+
+        if (lit_type == TYPE_UNKNOWN) {
+            return ERR_INTERNAL;
+        }
+
+        *result = lit_type;
+        return SEM_OK;
+    }
+
+    case NODE_VAR_REF: {
+        SymtableItem *item = scopestack_search_all(ctx->stack, expr->data.VarRef.name);
+
+        if (item == NULL) {
+            return SEM_ERR_UNDEF;
+        }
+
+        *result = item->data_type;
+        return SEM_OK;
+    }
+
+    case NODE_UNARY_OP: {
+        DataType op_type = TYPE_UNKNOWN;
+        SemanticError err = semantic_check_expr(ctx, expr->data.UnaryOp.operand, &op_type);
+
+        if (err != SEM_OK) {
+            return err;
+        }
+
+        return semantic_check_unary(expr->data.UnaryOp.op, op_type, result);
+    }
+
+    case NODE_BIN_OP: {
+        DataType left = TYPE_UNKNOWN;
+        SemanticError err = semantic_check_expr(ctx, expr->data.BinOp.left, &left);
+
+        if (err != SEM_OK) {
+            return err;
+        }
+
+        DataType right = TYPE_UNKNOWN;
+        err = semantic_check_expr(ctx, expr->data.BinOp.right, &right);
+
+        if (err != SEM_OK) {
+            return err;
+        }
+
+        return semantic_check_binary(expr->data.BinOp.op, left, right, result);
+    }
+
+    case NODE_FUNC_CALL: {
+        SymtableItem *item = symtable_search(ctx->symtable, expr->data.FuncCall.func_name);
+
+        if (item == NULL || item->kind != KIND_FUNCTION) {
+            return SEM_ERR_UNDEF;
+        }
+
+        int arg_count = expr->data.FuncCall.arg_count;
+        if (arg_count != item->parameter_count) {
+            return SEM_ERR_ARG;
+        }
+
+        for (int i = 0; i < arg_count; i++) {
+            DataType arg_type = TYPE_UNKNOWN;
+            SemanticError err = semantic_check_expr(ctx, expr->data.FuncCall.args[i], &arg_type);
+
+            if (err != SEM_OK) {
+                return err;
+            }
+
+            if (!semantic_typecheck(item->parameter_types[i], arg_type)) {
+                return SEM_ERR_ARG;
+            }
+        }
+
+        *result = item->data_type;
+        return SEM_OK;
+    }
+
+    default:
+        return ERR_INTERNAL;
+    }
+}

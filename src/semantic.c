@@ -9,6 +9,7 @@
 
 #include "semantic.h"
 #include <stdlib.h>
+#include <string.h>
 
 // Inicializácia kontextu sémantického analyzátora
 SemanticError semantic_init(SemanticContext *ctx) {
@@ -352,3 +353,83 @@ SemanticError semantic_check_binary(AstOpType op, DataType left, DataType right,
         return ERR_INTERNAL;
     }
 }
+
+// Prevod dátoveho typu z AST
+static DataType ast_type_to_datatype(AstDataType ast_type) {
+    switch (ast_type) {
+    case AST_TYPE_INT:
+        return TYPE_INT;
+
+    case AST_TYPE_DOUBLE:
+        return TYPE_DOUBLE;
+
+    case AST_TYPE_STRING:
+        return TYPE_STRING;
+
+    case AST_TYPE_UNIT:
+        return TYPE_UNIT;
+
+    case AST_TYPE_BOOL:
+        return TYPE_BOOL;
+
+    case AST_TYPE_UNKNOWN:
+    default:
+        return TYPE_UNKNOWN;
+    }
+}
+
+// 1. prechod AST
+static SemanticError semantic_reg_func(SemanticContext *ctx, AstNode *program) {
+    if (ctx == NULL || program == NULL || program->type != NODE_PROGRAM) {
+        return ERR_INTERNAL;
+    }
+
+    for (int i = 0; i < program->data.Program.func_count; i++) {
+        AstNode *func = program->data.Program.functions[i];
+
+        if (func == NULL || func->type != NODE_FUNC_DEF) {
+            return ERR_INTERNAL;
+        }
+        SymtableItem *existing = symtable_search(ctx->symtable, func->data.FuncDef.name);
+
+        if (existing != NULL) {
+            return SEM_ERR_REDEF;
+        }
+
+        if (func->data.FuncDef.is_main == true) {
+            if (ctx->has_main == true) {
+                return SEM_ERR_REDEF;
+            }
+            ctx->has_main = true;
+
+            if (func->data.FuncDef.param_count > 0) {
+                return SEM_ERR_ARG;
+            }
+
+            if (func->data.FuncDef.return_type != AST_TYPE_UNKNOWN &&
+                func->data.FuncDef.return_type != AST_TYPE_UNIT) {
+                return SEM_ERR_TYPE;
+            }
+        }
+
+        for (int j = 0; j < func->data.FuncDef.param_count; j++) {
+            AstNode *param = func->data.FuncDef.params[j];
+
+            if (param == NULL || param->type != NODE_PARAM) {
+                return ERR_INTERNAL;
+            }
+
+            DataType param_type = ast_type_to_datatype(param->data.Param.type);
+
+            if (param_type == TYPE_UNKNOWN || param_type == TYPE_BOOL) {
+                return SEM_ERR_TYPE;
+            }
+
+            for (int k = 0; k < j; k++) {
+                AstNode *prev_param = func->data.FuncDef.params[k];
+                if (strcmp(param->data.Param.name, prev_param->data.Param.name) == 0) {
+                    return SEM_ERR_REDEF;
+                }
+            }
+        }
+    }

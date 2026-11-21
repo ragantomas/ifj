@@ -10,6 +10,7 @@
 #ifndef SEMANTIC_H
 #define SEMANTIC_H
 
+#include "ast.h"
 #include "symtable.h"
 #include <stdbool.h>
 
@@ -34,21 +35,6 @@ typedef struct {
     bool has_explicit_return; // Či ma funkcia v hlavičke zapísaný návratovy typ
     bool has_return;          // Či sa v tele funkcie nachádza return
 } SemanticContext;
-
-// PO MERGNUTI DO MAIN NAHRADIŤ #include "AST.H"!!!
-typedef enum {
-    OP_ADD,
-    OP_SUB,
-    OP_MUL,
-    OP_DIV,
-    OP_EQ,
-    OP_NEQ,
-    OP_LT,         // <
-    OP_LTE,        // <=
-    OP_GT,         // >
-    OP_GTE,        // >=
-    OP_UNARY_MINUS // unarni
-} AstOpType;
 
 // Inicializácia kontextu
 SemanticError semantic_init(SemanticContext *ctx);

@@ -561,6 +561,8 @@ static SemanticError semantic_check_expr(SemanticContext *ctx, AstNode *expr, Da
     }
 }
 
+static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt);
+
 static SemanticError semantic_check_block(SemanticContext *ctx, AstNode *block) {
     if (ctx == NULL || block == NULL || block->type != NODE_BLOCK) {
         return ERR_INTERNAL;
@@ -620,11 +622,11 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
             final_type = expr_type;
         } else if (decl_type == TYPE_BOOL || semantic_typecheck(decl_type, expr_type) == false) {
             return SEM_ERR_TYPE;
+        } else {
+            final_type = decl_type;
         }
 
-        final_type = decl_type;
-
-        SymtableItem *item = scopestack_push(ctx->stack, stmt->data.VarDecl.name);
+        SymtableItem *item = scopestack_insert(ctx->stack, stmt->data.VarDecl.name);
 
         if (item == NULL) {
             return ERR_INTERNAL;
@@ -681,7 +683,7 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
         }
 
         if (stmt->data.IfStmt.else_block != NULL) {
-            semantic_check_block(ctx, stmt->data.IfStmt.else_block);
+            return semantic_check_block(ctx, stmt->data.IfStmt.else_block);
         } else {
             return ERR_INTERNAL;
         }
@@ -689,7 +691,7 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
 
     case NODE_WHILE: {
         DataType cond_type = TYPE_UNKNOWN;
-        SemanticError err = semantic_check_expr(ctx, stmt->data.IfStmt.cond, &cond_type);
+        SemanticError err = semantic_check_expr(ctx, stmt->data.WhileStmt.cond, &cond_type);
 
         if (err != SEM_OK) {
             return err;
@@ -707,7 +709,8 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
     case NODE_UNARY_OP:
     case NODE_LITERAL:
     case NODE_VAR_REF: {
-        DataType expr_type = semantic_check_expr(stmt, );
+        DataType expr_type = TYPE_UNKNOWN;
+        SemanticError err = semantic_check_expr(ctx, stmt, &expr_type);
 
         if (err != SEM_OK) {
             return err;
@@ -726,7 +729,10 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
 
     case NODE_RETURN: {
         if (stmt->data.ReturnStmt.expr != NULL) {
-            DataType ret_type = semantic_check_expr(ctx, stmt->data.ReturnStmt.expr, ret_type);
+            DataType ret_type = TYPE_UNKNOWN;
+            SemanticError err = semantic_check_expr(ctx, stmt->data.ReturnStmt.expr, &ret_type);
+
+            return err;
         } else {
             return SEM_OK;
         }

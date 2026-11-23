@@ -239,8 +239,7 @@ SemanticError builtins(Symtable *table) {
 
 // Overenie typovej kompatibility pri priradení/ iniciálizácii/ volaní funkcie
 bool semantic_typecheck(DataType target, DataType source) {
-    if (target == TYPE_UNKNOWN || source == TYPE_UNKNOWN || source == TYPE_ANY ||
-        source == TYPE_UNIT) {
+    if (target == TYPE_UNKNOWN || source == TYPE_UNKNOWN || source == TYPE_ANY) {
         return false;
     } else if (target == TYPE_BOOL || source == TYPE_BOOL) {
         return false;
@@ -278,8 +277,7 @@ SemanticError semantic_check_binary(AstOpType op, DataType left, DataType right,
 
     if (left == TYPE_UNKNOWN || left == TYPE_ANY || left == TYPE_BOOL) {
         return SEM_ERR_TYPE;
-    } else if (right == TYPE_UNKNOWN || right == TYPE_ANY || right == TYPE_BOOL ||
-               left == TYPE_UNIT || right == TYPE_UNIT) {
+    } else if (right == TYPE_UNKNOWN || right == TYPE_ANY || right == TYPE_BOOL) {
         return SEM_ERR_TYPE;
     }
 
@@ -563,20 +561,6 @@ static SemanticError semantic_check_expr(SemanticContext *ctx, AstNode *expr, Da
     }
 }
 
-SemanticError semantic_analyze(SemanticContext *ctx, AstNode *root) {
-    if (ctx == NULL || root == NULL) {
-        return ERR_INTERNAL;
-    }
-
-    SemanticError err = semantic_reg_func(ctx, root);
-
-    if (err != SEM_OK) {
-        return err;
-    }
-
-    return SEM_OK;
-}
-
 static SemanticError semantic_check_block(SemanticContext *ctx, AstNode *block) {
     if (ctx == NULL || block == NULL || block->type != NODE_BLOCK) {
         return ERR_INTERNAL;
@@ -614,12 +598,12 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
 
         SymtableItem *existing = scopestack_search_active(ctx->stack, stmt->data.VarDecl.name);
 
-        if (existing == NULL) {
+        if (existing != NULL) {
             return SEM_ERR_REDEF;
         }
 
         DataType expr_type = TYPE_UNKNOWN;
-        SemanticError *err = semantic_check_expr(ctx, stmt->data.VarDecl.expr, expr_type);
+        SemanticError err = semantic_check_expr(ctx, stmt->data.VarDecl.expr, &expr_type);
 
         if (err != SEM_OK) {
             return err;
@@ -629,15 +613,16 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
             return SEM_ERR_TYPE;
         }
 
-        DataType *decl_type = ast_type_to_datatype(stmt->data.VarDecl.declared_type);
+        DataType decl_type = ast_type_to_datatype(stmt->data.VarDecl.declared_type);
         DataType final_type = TYPE_UNKNOWN;
 
         if (decl_type == TYPE_UNKNOWN) {
             final_type = expr_type;
-        } else if (decl_type != TYPE_BOOL && semantic_typecheck(decl_type, expr_type) == true) {
+        } else if (decl_type == TYPE_BOOL || semantic_typecheck(decl_type, expr_type) == false) {
             return SEM_ERR_TYPE;
-            final_type = decl_type;
         }
+
+        final_type = decl_type;
 
         SymtableItem *item = scopestack_push(ctx->stack, stmt->data.VarDecl.name);
 
@@ -645,7 +630,11 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
             return ERR_INTERNAL;
         }
 
-        // item->kind =
+        item->kind = KIND_VARIABLE;
+        item->is_editable = stmt->data.VarDecl.is_mutable;
+        item->data_type = final_type;
+
+        return SEM_OK;
     }
 
     case NODE_ASSIGN: {
@@ -660,13 +649,13 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
         }
 
         DataType val_type = TYPE_UNKNOWN;
-        SemanticError err = semantic_check_expr(stmt->data.Assign.value, val_type, val_type);
+        SemanticError err = semantic_check_expr(ctx, stmt->data.Assign.value, &val_type);
 
         if (err != SEM_OK) {
             return err;
         }
 
-        if (semantic_typecheck(val_type, item->data_type) == false) {
+        if (semantic_typecheck(item->data_type, val_type) == false) {
             return SEM_ERR_TYPE;
         } else {
             return SEM_OK;
@@ -675,7 +664,7 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
 
     case NODE_IF: {
         DataType cond_type = TYPE_UNKNOWN;
-        SemanticError err = semantic_check_expr(stmt->data.IfStmt.cond, cond_type);
+        SemanticError err = semantic_check_expr(ctx, stmt->data.IfStmt.cond, &cond_type);
 
         if (err != SEM_OK) {
             return err;
@@ -685,20 +674,79 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
             return SEM_ERR_TYPE;
         }
 
-        err = semantic_check_block(stmt->data.IfStmt.then_block);
+        err = semantic_check_block(ctx, stmt->data.IfStmt.then_block);
 
         if (err != SEM_OK) {
             return err;
         }
 
         if (stmt->data.IfStmt.else_block != NULL) {
-            semantic_check_block(stmt->data.IfStmt.else_block);
+            semantic_check_block(ctx, stmt->data.IfStmt.else_block);
         } else {
             return ERR_INTERNAL;
+        }
+    }
+
+    case NODE_WHILE: {
+        DataType cond_type = TYPE_UNKNOWN;
+        SemanticError err = semantic_check_expr(ctx, stmt->data.IfStmt.cond, &cond_type);
+
+        if (err != SEM_OK) {
+            return err;
+        }
+
+        if (cond_type != TYPE_BOOL) {
+            return SEM_ERR_TYPE;
+        }
+
+        return semantic_check_block(ctx, stmt->data.WhileStmt.body);
+    }
+
+    case NODE_FUNC_CALL:
+    case NODE_BIN_OP:
+    case NODE_UNARY_OP:
+    case NODE_LITERAL:
+    case NODE_VAR_REF: {
+        DataType expr_type = semantic_check_expr(stmt, );
+
+        if (err != SEM_OK) {
+            return err;
+        }
+
+        if (expr_type == TYPE_BOOL) {
+            return SEM_ERR_TYPE;
+        } else {
+            return SEM_OK;
+        }
+    }
+
+    case NODE_BLOCK: {
+        return semantic_check_block(ctx, stmt);
+    }
+
+    case NODE_RETURN: {
+        if (stmt->data.ReturnStmt.expr != NULL) {
+            DataType ret_type = semantic_check_expr(ctx, stmt->data.ReturnStmt.expr, ret_type);
+        } else {
+            return SEM_OK;
         }
     }
 
     default:
         return ERR_INTERNAL;
     }
+}
+
+SemanticError semantic_analyze(SemanticContext *ctx, AstNode *root) {
+    if (ctx == NULL || root == NULL) {
+        return ERR_INTERNAL;
+    }
+
+    SemanticError err = semantic_reg_func(ctx, root);
+
+    if (err != SEM_OK) {
+        return err;
+    }
+
+    return SEM_OK;
 }

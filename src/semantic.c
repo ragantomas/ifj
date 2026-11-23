@@ -239,7 +239,8 @@ SemanticError builtins(Symtable *table) {
 
 // Overenie typovej kompatibility pri priradení/ iniciálizácii/ volaní funkcie
 bool semantic_typecheck(DataType target, DataType source) {
-    if (target == TYPE_UNKNOWN || source == TYPE_UNKNOWN || source == TYPE_ANY) {
+    if (target == TYPE_UNKNOWN || source == TYPE_UNKNOWN || source == TYPE_ANY ||
+        source == TYPE_UNIT) {
         return false;
     } else if (target == TYPE_BOOL || source == TYPE_BOOL) {
         return false;
@@ -277,7 +278,8 @@ SemanticError semantic_check_binary(AstOpType op, DataType left, DataType right,
 
     if (left == TYPE_UNKNOWN || left == TYPE_ANY || left == TYPE_BOOL) {
         return SEM_ERR_TYPE;
-    } else if (right == TYPE_UNKNOWN || right == TYPE_ANY || right == TYPE_BOOL) {
+    } else if (right == TYPE_UNKNOWN || right == TYPE_ANY || right == TYPE_BOOL ||
+               left == TYPE_UNIT || right == TYPE_UNIT) {
         return SEM_ERR_TYPE;
     }
 
@@ -468,20 +470,6 @@ static SemanticError semantic_reg_func(SemanticContext *ctx, AstNode *program) {
     return SEM_OK;
 }
 
-SemanticError semantic_analyze(SemanticContext *ctx, AstNode *root) {
-    if (ctx == NULL || root == NULL) {
-        return ERR_INTERNAL;
-    }
-
-    SemanticError err = semantic_reg_func(ctx, root);
-
-    if (err != SEM_OK) {
-        return err;
-    }
-
-    return SEM_OK;
-}
-
 static SemanticError semantic_check_expr(SemanticContext *ctx, AstNode *expr, DataType *result) {
     if (ctx == NULL || expr == NULL || result == NULL) {
         return ERR_INTERNAL;
@@ -568,6 +556,146 @@ static SemanticError semantic_check_expr(SemanticContext *ctx, AstNode *expr, Da
 
         *result = item->data_type;
         return SEM_OK;
+    }
+
+    default:
+        return ERR_INTERNAL;
+    }
+}
+
+SemanticError semantic_analyze(SemanticContext *ctx, AstNode *root) {
+    if (ctx == NULL || root == NULL) {
+        return ERR_INTERNAL;
+    }
+
+    SemanticError err = semantic_reg_func(ctx, root);
+
+    if (err != SEM_OK) {
+        return err;
+    }
+
+    return SEM_OK;
+}
+
+static SemanticError semantic_check_block(SemanticContext *ctx, AstNode *block) {
+    if (ctx == NULL || block == NULL || block->type != NODE_BLOCK) {
+        return ERR_INTERNAL;
+    }
+
+    if (scopestack_push(ctx->stack, 431) == false) {
+        return ERR_INTERNAL;
+    }
+
+    for (int i = 0; i < block->data.Block.stmts_count; i++) {
+        SemanticError err = semantic_check_stmt(ctx, block->data.Block.stmts[i]);
+
+        if (err != SEM_OK) {
+            scopestack_pop(ctx->stack);
+            return err;
+        }
+    }
+
+    scopestack_pop(ctx->stack);
+    return SEM_OK;
+}
+
+static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
+    if (stmt == NULL || ctx == NULL) {
+        return ERR_INTERNAL;
+    }
+
+    switch (stmt->type) {
+    case NODE_VAR_DECL: {
+        if (stmt->data.VarDecl.name == NULL) {
+            return ERR_INTERNAL;
+        } else if (stmt->data.VarDecl.expr == NULL) {
+            return ERR_INTERNAL;
+        }
+
+        SymtableItem *existing = scopestack_search_active(ctx->stack, stmt->data.VarDecl.name);
+
+        if (existing == NULL) {
+            return SEM_ERR_REDEF;
+        }
+
+        DataType expr_type = TYPE_UNKNOWN;
+        SemanticError *err = semantic_check_expr(ctx, stmt->data.VarDecl.expr, expr_type);
+
+        if (err != SEM_OK) {
+            return err;
+        }
+
+        if (expr_type == TYPE_UNKNOWN || expr_type == TYPE_BOOL) {
+            return SEM_ERR_TYPE;
+        }
+
+        DataType *decl_type = ast_type_to_datatype(stmt->data.VarDecl.declared_type);
+        DataType final_type = TYPE_UNKNOWN;
+
+        if (decl_type == TYPE_UNKNOWN) {
+            final_type = expr_type;
+        } else if (decl_type != TYPE_BOOL && semantic_typecheck(decl_type, expr_type) == true) {
+            return SEM_ERR_TYPE;
+            final_type = decl_type;
+        }
+
+        SymtableItem *item = scopestack_push(ctx->stack, stmt->data.VarDecl.name);
+
+        if (item == NULL) {
+            return ERR_INTERNAL;
+        }
+
+        // item->kind =
+    }
+
+    case NODE_ASSIGN: {
+        SymtableItem *item = scopestack_search_all(ctx->stack, stmt->data.Assign.name);
+
+        if (item == NULL) {
+            return SEM_ERR_UNDEF;
+        }
+
+        if (item->is_editable == false) {
+            return SEM_ERR_WRITE;
+        }
+
+        DataType val_type = TYPE_UNKNOWN;
+        SemanticError err = semantic_check_expr(stmt->data.Assign.value, val_type, val_type);
+
+        if (err != SEM_OK) {
+            return err;
+        }
+
+        if (semantic_typecheck(val_type, item->data_type) == false) {
+            return SEM_ERR_TYPE;
+        } else {
+            return SEM_OK;
+        }
+    }
+
+    case NODE_IF: {
+        DataType cond_type = TYPE_UNKNOWN;
+        SemanticError err = semantic_check_expr(stmt->data.IfStmt.cond, cond_type);
+
+        if (err != SEM_OK) {
+            return err;
+        }
+
+        if (cond_type != TYPE_BOOL) {
+            return SEM_ERR_TYPE;
+        }
+
+        err = semantic_check_block(stmt->data.IfStmt.then_block);
+
+        if (err != SEM_OK) {
+            return err;
+        }
+
+        if (stmt->data.IfStmt.else_block != NULL) {
+            semantic_check_block(stmt->data.IfStmt.else_block);
+        } else {
+            return ERR_INTERNAL;
+        }
     }
 
     default:

@@ -463,6 +463,48 @@ static AstNode *parse_var_decl(Parser *parser, bool is_mutable){
     return decl;
 }
 
+// ID "(" <args> ")"
+// <args> :: <expr> <args_c>
+// <args_c> :: , <expr> <args_c> || $
+static AstNode *parse_func_call(Parser *parser, const char *func_name, int line){
+    if(!parser_expect(parser, TOKEN_LPAREN, "Ocekavame '(' pri volani funkce")) return NULL;
+
+    AstNode *call = ast_create_node(NODE_FUNC_CALL,parser->current.line);
+    if(!call){
+        parser_error(parser,99,"Nedostatek pameti pro NODE_FUNC_CALL");
+        return NULL;
+    }
+    call->data.FuncCall.func_name = str_duplicate(parser->current.attr.str_val);
+    if(!call->data.FuncCall.func_name){
+        ast_free(call);
+        parser_error(parser,99,"Nedostatek pameti pro nazev volane funkce");
+        return NULL;
+    }
+
+    if(!parser_check(parser,TOKEN_RPAREN)){
+        while(parser->error_code == 0){
+            AstNode *arg = parse_expr(parser);
+            if(!arg || !ast_fcall_add_arg(call,arg)){
+                ast_free(arg);
+                ast_free(call);
+                return NULL;
+            }
+            if(parser_check(parser,TOKEN_COMMA)){
+                parser_advance(parser);
+            } else {
+                break;
+            }
+        }
+    }
+
+    if(!parser_expect(parser,TOKEN_RPAREN, "Ocekavama ')' za argumenty")){
+        ast_free(call);
+        return NULL;
+    }
+
+    return call;
+}
+
 // <if_stmt> :: if <expr> then NEWLINE <block> else NEWLINE <block>
 static AstNode *parse_if_stmt(Parser *parser){
     int line = parser->current.line;
@@ -553,4 +595,45 @@ static AstNode *parse_while_stmt(Parser *parser){
     }
 
     return while_node;
+}
+
+// <return_stmt> :: return NEWLINE || return <expr> NEWLINE
+static AstNode *parse_return_stmt(Parser *parser){
+    int line = parser->current.line;
+    parser_advance(parser);
+
+    AstNode *ret = ast_create_node(NODE_RETURN,line);
+    if(!ret){
+        parser_error(parser,99,"Nedostatek pameti pro NODE_RETURN");
+        return NULL;
+    }
+
+    // <expr>?
+    if(!parser_check(parser,TOKEN_NEWLINE) && !parser_check(parser,TOKEN_DEDENT) && !parser_check(parser,TOKEN_EOF)){
+        ret->data.ReturnStmt.expr = parse_expr(parser);
+        if(!ret->data.ReturnStmt.expr){
+            ast_free(ret);
+            return NULL;
+        }
+    }
+    // NEWLINE
+
+    return ret;
+}
+
+// <type> :: TYPE
+static AstDataType parse_type(Parser *parser){
+    AstDataType type = AST_TYPE_UNKNOWN;
+    switch(parser->current.type){
+        case AST_TYPE_INT: type = AST_TYPE_INT; break;
+        case AST_TYPE_DOUBLE: type = AST_TYPE_DOUBLE; break;
+        case AST_TYPE_STRING: type = AST_TYPE_STRING; break;
+        case AST_TYPE_UNIT: type = AST_TYPE_UNIT; break;
+        case AST_TYPE_BOOL: type = AST_TYPE_BOOL; break;    // rozsireni
+        default:
+            parser_error(parser,2,"Ocekavame datovy typ(int,double,string,unit nebo bool)");
+            return AST_TYPE_UNKNOWN;
+    }
+    parser_advance(parser);
+    return type;
 }

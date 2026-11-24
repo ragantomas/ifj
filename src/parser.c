@@ -348,3 +348,45 @@ static AstNode *parse_param(Parser *parser){
 
     return param;
 }
+
+static AstNode *parse_block(Parser *parser){
+    int line = parser->current.line;
+    if(!parser_expect(parser,TOKEN_INDENT,"Ocekavano odsazeni INDENT")){
+        return NULL;
+    }
+
+    AstNode *block = ast_create_node(NODE_BLOCK,line);
+    if(!block){
+        parser_error(parser,99,"Nedostatek pameti pro NODE_BLOCK");
+        return NULL;
+    }
+
+    // je tam něco?
+    if (parser_check(parser, TOKEN_DEDENT) || parser_check(parser, TOKEN_EOF)) {
+        parser_error(parser, 2, "Odsazeny blok nesmi byt prazdny");
+        ast_free_node(block);
+        return NULL;
+    }
+
+    // dokud jsme v těle funkce
+    while(!parser_check(parser,TOKEN_DEDENT) && !parser_check(parser,TOKEN_EOF) && parser->error_code == 0){
+        AstNode *stmt = parse_statement(parser);
+        if(!stmt){
+            ast_free(block);
+            return NULL;
+        }
+        if(!ast_block_add_stmt(block,stmt)){
+            ast_free(stmt);
+            ast_free(block);
+            parser_error(parser,99,"Nedostatek pameti pro pridani prikazu do bloku");
+            return NULL;
+        }
+    }
+
+    if(!parser_expect(parser,TOKEN_DEDENT,"Ocekavano ukonceni bloku DEDENTEM")){
+        ast_free(block);
+        return NULL;
+    }
+
+    return block;
+}

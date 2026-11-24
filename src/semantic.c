@@ -561,34 +561,60 @@ static SemanticError semantic_check_expr(SemanticContext *ctx, AstNode *expr, Da
     }
 }
 
-static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt);
+static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt, DataType *result_type,
+                                         bool *always_returns);
 
-static SemanticError semantic_check_block(SemanticContext *ctx, AstNode *block) {
-    if (ctx == NULL || block == NULL || block->type != NODE_BLOCK) {
+static SemanticError semantic_check_block(SemanticContext *ctx, AstNode *block,
+                                          DataType *result_type, bool *always_returns,
+                                          bool create_scope) {
+    if (ctx == NULL || block == NULL || block->type != NODE_BLOCK || result_type == NULL ||
+        always_returns == NULL) {
         return ERR_INTERNAL;
     }
 
-    if (scopestack_push(ctx->stack, 431) == false) {
+    if (create_scope == true && scopestack_push(ctx->stack, 431) == false) {
         return ERR_INTERNAL;
     }
+
+    DataType last_type = TYPE_UNIT;
+    bool block_returns = false;
 
     for (int i = 0; i < block->data.Block.stmts_count; i++) {
-        SemanticError err = semantic_check_stmt(ctx, block->data.Block.stmts[i]);
+        bool stmt_returns = false;
+
+        SemanticError err =
+            semantic_check_stmt(ctx, block->data.Block.stmts[i], &last_type, &stmt_returns);
 
         if (err != SEM_OK) {
-            scopestack_pop(ctx->stack);
-            return err;
+            if (create_scope == true) {
+                scopestack_pop(ctx->stack);
+                return err;
+            }
+        }
+
+        if (stmt_returns == true) {
+            block_returns = true;
         }
     }
 
-    scopestack_pop(ctx->stack);
+    if (create_scope == true) {
+        scopestack_pop(ctx->stack);
+    }
+
+    *result_type = last_type;
+    *always_returns = block_returns;
+
     return SEM_OK;
 }
 
-static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
-    if (stmt == NULL || ctx == NULL) {
+static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt, DataType *result_type,
+                                         bool *always_returns) {
+    if (stmt == NULL || ctx == NULL || result_type == NULL || always_returns == NULL) {
         return ERR_INTERNAL;
     }
+
+    *result_type = TYPE_UNIT;
+    *always_returns = false;
 
     switch (stmt->type) {
     case NODE_VAR_DECL: {
@@ -667,6 +693,10 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
     case NODE_IF: {
         DataType cond_type = TYPE_UNKNOWN;
         SemanticError err = semantic_check_expr(ctx, stmt->data.IfStmt.cond, &cond_type);
+        DataType then_type = TYPE_UNKNOWN;
+        bool then_returns = false;
+        DataType else_type = TYPE_UNKNOWN;
+        bool else_returns = false;
 
         if (err != SEM_OK) {
             return err;
@@ -676,22 +706,43 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
             return SEM_ERR_TYPE;
         }
 
-        err = semantic_check_block(ctx, stmt->data.IfStmt.then_block);
+        err = semantic_check_block(ctx, stmt->data.IfStmt.then_block, &then_type, &then_returns,
+                                   true);
 
         if (err != SEM_OK) {
             return err;
         }
 
         if (stmt->data.IfStmt.else_block != NULL) {
-            return semantic_check_block(ctx, stmt->data.IfStmt.else_block);
+            err = semantic_check_block(ctx, stmt->data.IfStmt.else_block, &else_type, &else_returns,
+                                       true);
         } else {
             return ERR_INTERNAL;
         }
+
+        if (err != SEM_OK) {
+            return err;
+        }
+
+        if (then_returns == true && else_returns == true) {
+            *always_returns = true;
+            *result_type = TYPE_UNKNOWN;
+        } else if (then_type == TYPE_UNIT && else_type == TYPE_UNIT) {
+            *always_returns = false;
+            *result_type = TYPE_UNIT;
+        } else {
+            *always_returns = false;
+            *result_type = TYPE_UNKNOWN;
+        }
+
+        return SEM_OK;
     }
 
     case NODE_WHILE: {
         DataType cond_type = TYPE_UNKNOWN;
         SemanticError err = semantic_check_expr(ctx, stmt->data.WhileStmt.cond, &cond_type);
+        DataType body_type = TYPE_UNKNOWN;
+        bool body_returns = false;
 
         if (err != SEM_OK) {
             return err;
@@ -701,7 +752,8 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
             return SEM_ERR_TYPE;
         }
 
-        return semantic_check_block(ctx, stmt->data.WhileStmt.body);
+        return semantic_check_block(ctx, stmt->data.WhileStmt.body, &body_type, &body_returns,
+                                    true);
     }
 
     case NODE_FUNC_CALL:
@@ -719,22 +771,48 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt) {
         if (expr_type == TYPE_BOOL) {
             return SEM_ERR_TYPE;
         } else {
+            *result_type = expr_type;
             return SEM_OK;
         }
     }
 
     case NODE_BLOCK: {
-        return semantic_check_block(ctx, stmt);
+        return semantic_check_block(ctx, stmt, result_type, always_returns, true);
     }
 
     case NODE_RETURN: {
+        ctx->has_return = true;
+
+        if (ctx->has_explicit_return == false) {
+            return SEM_ERR_TYPE;
+        }
+
         if (stmt->data.ReturnStmt.expr != NULL) {
             DataType ret_type = TYPE_UNKNOWN;
             SemanticError err = semantic_check_expr(ctx, stmt->data.ReturnStmt.expr, &ret_type);
 
-            return err;
+            if (err != SEM_OK) {
+                return err;
+            }
+
+            if (ret_type == TYPE_BOOL) {
+                return SEM_ERR_TYPE;
+            } else if (ctx->current_return_type != TYPE_UNIT &&
+                       semantic_typecheck(ctx->current_return_type, ret_type) == false) {
+                return SEM_ERR_TYPE;
+            } else {
+                *result_type = ret_type;
+                *always_returns = true;
+                return SEM_OK;
+            }
         } else {
-            return SEM_OK;
+            if (ctx->current_return_type != TYPE_UNIT &&
+                semantic_typecheck(ctx->current_return_type, ret_type) == false) {
+                return SEM_ERR_TYPE;
+            } else {
+                *result_type = TYPE_UNIT;
+                *always_returns = true;
+            }
         }
     }
 

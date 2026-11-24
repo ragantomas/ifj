@@ -412,3 +412,53 @@ static AstNode *parse_statement(Parser *parser){
             return NULL;
     }
 }
+
+// <var_decl> :: val/var ID <return_type> = <expr>
+static AstNode *parse_var_decl(Parser *parser, bool is_mutable){
+    int line = parser->current.line;
+    parser_advance(parser);
+
+    // ID
+    if(!parser_check(parser,TOKEN_IDENTIFIER)){
+        parser_error(parser,2,"Ocekavame nazev promenne za val/var");
+        return NULL;
+    }
+    // inicializace
+    AstNode *decl = ast_create_node(NODE_VAR_DECL,line);
+    if(!decl){
+        parser_error(parser,2,"Nedostatek pameti pro NODE_VAR_DECL");
+        return NULL;
+    }
+    decl->data.VarDecl.is_mutable = is_mutable;
+    decl->data.VarDecl.declared_type = AST_TYPE_UNKNOWN;
+    decl->data.VarDecl.name = str_duplicate(parser->current.attr.str_val);
+    if(!decl->data.VarDecl.name){
+        ast_free(decl);
+        parser_error(parser,99,"Nedostatek pameti pro nazev promenne");
+        return NULL;
+    }
+    parser_advance(parser);
+
+    // [: <return_type>]
+    if(parser_check(parser,TOKEN_IDENTIFIER)){
+        parser_advance(parser);
+        decl->data.VarDecl.declared_type = parse_type(parser);
+        if(parser->error_code != 0){
+            ast_free(decl);
+            return NULL;
+        }
+    }
+
+    // "="
+    if(!parser_expect(parser,TOKEN_ASSIGN,"Ocekavane '=' pri inicializaci promenne")){
+        ast_free(decl);
+        return NULL;
+    }
+
+    decl->data.VarDecl.expr = expr_parse(parser); // zas precedencka?
+    if(!decl->data.VarDecl.expr){
+        ast_free(decl);
+        return NULL;
+    }
+    return decl;
+}

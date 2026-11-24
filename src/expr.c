@@ -236,29 +236,29 @@ static AstNode *create_operand_node(Parser *parser){
 
     switch(parser->current.type){
         case TOKEN_INT_LITERAL:
-        node = ast_create_node(NODE_LITERAL,line);
-        if(!node) return NULL;
-        node->data.Literal.int_val = parser->current.attr.int_val;
-        node->data.Literal.type = AST_TYPE_INT;
-        return node;
+            node = ast_create_node(NODE_LITERAL,line);
+            if(!node) return NULL;
+            node->data.Literal.int_val = parser->current.attr.int_val;
+            node->data.Literal.type = AST_TYPE_INT;
+            return node;
 
         case TOKEN_DOUBLE_LITERAL:
-        node = ast_create_node(NODE_LITERAL,line);
-        if(!node) return NULL;
-        node->data.Literal.int_val = parser->current.attr.double_val;
-        node->data.Literal.type = AST_TYPE_DOUBLE;
-        return node;
+            node = ast_create_node(NODE_LITERAL,line);
+            if(!node) return NULL;
+            node->data.Literal.double_val = parser->current.attr.double_val;
+            node->data.Literal.type = AST_TYPE_DOUBLE;
+            return node;
 
         case TOKEN_STRING_LITERAL:
-        node = ast_create_node(NODE_LITERAL,line);
-        if(!node) return NULL;
-        node->data.Literal.type = AST_TYPE_STRING;
-        node->data.Literal.string_val = expr_str(parser->current.attr.str_val);
-        if(!node->data.Literal.string_val){
-            ast_free(node);
-            return NULL;
-        }
-        return node;
+            node = ast_create_node(NODE_LITERAL,line);
+            if(!node) return NULL;
+            node->data.Literal.type = AST_TYPE_STRING;
+            node->data.Literal.string_val = expr_str(parser->current.attr.str_val);
+            if(!node->data.Literal.string_val){
+                ast_free(node);
+                return NULL;
+            }
+            return node;
 
         case TOKEN_KW_TRUE:
         case TOKEN_KW_FALSE:
@@ -266,6 +266,7 @@ static AstNode *create_operand_node(Parser *parser){
             if(!node) return NULL;
             node->data.Literal.type = AST_TYPE_BOOL;
             node->data.Literal.bool_val = (parser->current.type == TOKEN_KW_TRUE);
+            return node;
 
         case TOKEN_IDENTIFIER:
             node = ast_create_node(NODE_VAR_REF,line);
@@ -334,7 +335,7 @@ static bool reduce_handle(Parser *parser, PrecStack *stack){
         result_node->data.BinOp.right = rhs[2].node;
         rhs[0].node = NULL;
         rhs[2].node = NULL;
-    } else if(rhs_len == 3 && rhs[0].kind == ITEM_TERMINAL && rhs[0].symbol == P_ID_LIT && rhs[0].tok_type == TOKEN_IDENTIFIER && 
+    } else if(rhs_len >= 3 && rhs[0].kind == ITEM_TERMINAL && rhs[0].symbol == P_ID_LIT && rhs[0].tok_type == TOKEN_IDENTIFIER && 
         rhs[1].kind == ITEM_TERMINAL && rhs[1].symbol == P_LPAREN && 
         rhs[rhs_len-1].kind == ITEM_TERMINAL && rhs[rhs_len-1].symbol == P_RPAREN){
             result_node = ast_create_node(NODE_FUNC_CALL,rhs[0].line);
@@ -387,7 +388,7 @@ static bool reduce_handle(Parser *parser, PrecStack *stack){
     for(size_t i = handle_pos + 1; i <stack->count;i++){
         if(stack->items[i].node){
             ast_free(stack->items[i].node);
-            stack->items->node = NULL;
+            stack->items[i].node = NULL;
         }
     }
 
@@ -408,5 +409,112 @@ static bool reduce_handle(Parser *parser, PrecStack *stack){
 }
 
 AstNode *parse_expr(Parser *parser){
-    
+    if (!parser || parser->error_code != 0) return NULL;
+
+    PrecStack stack;
+    if (!stack_init(&stack)) {
+        parser_error(parser, 99, "Nedostatek pameti pro inicializaci precedencniho zasobniku");
+        return NULL;
+    }
+
+    /* Na dno zasobniku vlozime zarazku '$' */
+    StackItem bottom = {
+        .kind = ITEM_TERMINAL,
+        .symbol = P_DOLLAR,
+        .tok_type = TOKEN_EOF,
+        .line = parser->current.line,
+        .node = NULL
+    };
+    stack_push(&stack, bottom);
+
+    int paren_depth = 0;
+    bool prev_was_expr = false; /* rozliseni binarniho '-' od unarniho '-u' */
+
+    while (parser->error_code == 0) {
+        const StackItem *top_term = stack_top_terminal(&stack);
+        if (!top_term) {
+            parser_error(parser, 99, "Vnitrni chyba precedencniho zasobniku");
+            stack_free(&stack);
+            return NULL;
+        }
+
+        PrecSymbol in_sym = token_to_prec_symbol(parser, prev_was_expr, paren_depth);
+        PrecAction action = PREC_TABLE[top_term->symbol][in_sym];
+
+        if (action == A_ACCEPT) {
+            /* Na zasobniku musi byt prave '$ E' */
+            if (stack.count == 2 && stack.items[1].kind == ITEM_NONTERM) {
+                AstNode *expr_root = stack.items[1].node;
+                stack.items[1].node = NULL;
+                stack_free(&stack);
+                return expr_root;
+            }
+            parser_error(parser, 2, "Prazdny nebo neuplny vyraz");
+            stack_free(&stack);
+            return NULL;
+        }
+
+        if (action == A_SHIFT || action == A_EQUAL) {
+            if (action == A_SHIFT) {
+                if (!stack_insert_handle_above_top_terminal(&stack)) {
+                    parser_error(parser, 99, "Nedostatek pameti pro znacku handle '<'");
+                    stack_free(&stack);
+                    return NULL;
+                }
+            }
+
+            StackItem term_item = {
+                .kind = ITEM_TERMINAL,
+                .symbol = in_sym,
+                .tok_type = parser->current.type,
+                .line = parser->current.line,
+                .node = NULL
+            };
+
+            if (in_sym == P_ID_LIT) {
+                term_item.node = create_operand_node(parser);
+                if (!term_item.node) {
+                    parser_error(parser, 99, "Nedostatek pameti pro operand vyrazu");
+                    stack_free(&stack);
+                    return NULL;
+                }
+            }
+
+            if (!stack_push(&stack, term_item)) {
+                if (term_item.node) ast_free(term_item.node);
+                parser_error(parser, 99, "Nedostatek pameti pri vkladani na zasobnik");
+                stack_free(&stack);
+                return NULL;
+            }
+
+            if (in_sym == P_LPAREN) {
+                paren_depth++;
+                prev_was_expr = false;
+            } else if (in_sym == P_RPAREN) {
+                paren_depth--;
+                prev_was_expr = true;
+            } else if (in_sym == P_ID_LIT) {
+                prev_was_expr = true;
+            } else {
+                prev_was_expr = false;
+            }
+
+            parser_advance(parser);
+
+        } else if (action == A_REDUCE) {
+            if (!reduce_handle(parser, &stack)) {
+                stack_free(&stack);
+                return NULL;
+            }
+            prev_was_expr = stack_top_is_nonterm(&stack);
+
+        } else {
+            parser_error(parser, 2, "Syntakticka chyba ve vyrazu");
+            stack_free(&stack);
+            return NULL;
+        }
+    }
+
+    stack_free(&stack);
+    return NULL;
 }

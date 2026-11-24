@@ -12,6 +12,27 @@
 #include <stdlib.h>
 #include <string.h>
 
+static AstNode *parse_program(Parser *p);
+static AstNode *parse_func_def(Parser *p);
+static AstNode *parse_param(Parser *p);
+static AstNode *parse_block(Parser *p);
+static AstNode *parse_statement(Parser *p);
+static AstNode *parse_var_decl(Parser *p);
+static AstNode *parse_assign(Parser *p, bool is_mutable);
+static AstNode *parse_func_call(Parser *p,const char *func_name, int line);
+static AstNode *parse_if_stmt(Parser *p);
+static AstNode *parse_while_stmt(Parser *p);
+static AstNode *parse_return_stmt(Parser *p);
+
+// pomocná funkce na volání erroru
+void parser_error(Parser *parser,int err_code, const char *msg){
+    if(!parser) return;
+    if(parser->error_code == 0){
+        parser->error_code = err_code;
+        fprint(stderr,"Error %d, řádek %d: %s (nalezeno %s)\n",err_code,parser->current.line,msg,token_type_to_string(parser->current.type));
+    }
+}
+
 bool parser_init(Parser *parser, FILE *source) {
     if (!parser || !source)
         return false;
@@ -75,4 +96,10 @@ Token *parser_peek(Parser *parser) {
         parser->has_peek = true;
     }
     return &parser->peek;
+}
+
+static bool expect_end_of_stmt(Parser *p){
+    if(!p) return false;
+
+    
 }

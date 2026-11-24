@@ -462,3 +462,95 @@ static AstNode *parse_var_decl(Parser *parser, bool is_mutable){
     }
     return decl;
 }
+
+// <if_stmt> :: if <expr> then NEWLINE <block> else NEWLINE <block>
+static AstNode *parse_if_stmt(Parser *parser){
+    int line = parser->current.line;
+    parser_advance(parser);
+
+    AstNode *if_node = ast_create_node(NODE_IF,line);
+    if(!if_node){
+        parser_error(parser,2,"Nedostatek pameti pro NODE_IF");
+        return NULL;
+    }
+
+    // <expr>
+    if_node->data.IfStmt.cond = parse_expr(parser);
+    if(!if_node->data.IfStmt.cond){
+        ast_free(if_node);
+        return NULL;
+    }
+
+    // then
+    if(!parser_expect(parser,TOKEN_KW_THEN,"Ocekevano klicove slovo then za podminkou")){
+        ast_free(if_node);
+        return NULL;
+    }
+
+    // NEWLINE
+    if(!parser_expect(parser,TOKEN_NEWLINE,"Ocekevame konec radku po then")){
+        ast_free(if_node);
+        return NULL;
+    }
+
+    // <block>
+    if_node->data.IfStmt.then_block = parse_block(parser);
+    if(!if_node->data.IfStmt.then_block){
+        ast_free(if_node);
+        return NULL;
+    }
+
+    // bile znaky?
+
+    // else
+    if(!parser_expect(parser,TOKEN_KW_ELSE,"Ocekevame klicove slovo else")){
+        ast_free(if_node);
+        return NULL;
+    }
+
+    // <block>
+    if_node->data.IfStmt.else_block = parse_block(parser);
+    if(!if_node->data.IfStmt.else_block){
+        ast_free(if_node);
+        return NULL;
+    }
+
+    return if_node;
+}
+
+// <while_stmt> :: while <expr> do NEWLINE <block>
+static AstNode *parse_while_stmt(Parser *parser){
+    int line = parser->current.line;
+    parser_advance(parser);
+    
+    AstNode *while_node = ast_create_node(NODE_WHILE,line);
+    if(!while_node){
+        parser_error(parser,99,"Nedostatek pameti pro NODE_WHILE");
+        return NULL;
+    }
+
+    while_node->data.WhileStmt.cond = parse_expr(parser);
+    if(!while_node->data.WhileStmt.cond){
+        ast_free(while_node);
+        return NULL;
+    }
+    // do
+    if(!parser_expect(parser,TOKEN_KW_DO,"Ocekavame klicove slovo 'DO'")){
+        ast_free(while_node);
+        return NULL;
+    }
+    // NEWLINE
+    if(!parser_expect(parser,TOKEN_NEWLINE,"Ocekavame konec radku po 'DO'")){
+        ast_free(while_node);
+        return NULL;
+    }
+
+    // <block>
+    while_node->data.WhileStmt.body = parse_block(parser);
+    if(!while_node->data.WhileStmt.body){
+        ast_free(while_node);
+        return NULL;
+    }
+
+    return while_node;
+}

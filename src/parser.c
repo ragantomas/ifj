@@ -25,9 +25,13 @@ static AstNode *parse_while_stmt(Parser *p);
 static AstNode *parse_return_stmt(Parser *p);
 static AstDataType parse_type(Parser *p);
 
-// pomocná funkce
+// pomocná funkce na kopírovaní názvů
 static char *str_duplicate(const char *s){
-
+    if(!s) return NULL;
+    size_t lenght = strlen(s) + 1 ;
+    char *copy = (char *)malloc(lenght);
+    if(copy) memcpy(copy,s,lenght);
+    return copy;
 }
 
 // pomocná funkce na volání erroru
@@ -89,6 +93,21 @@ bool parser_advance(Parser *parser) {
         return false;
     }
     return true;
+}
+
+// Ověří ukončení příkazu
+static bool expect_endof_stmt(Parser *parser,const char *err_msg){
+    if(!parser || !err_msg) return false;
+
+    if(parser_check(parser,TOKEN_NEWLINE)){
+        return parser_advance(parser);
+    }
+    if(parser_check(parser,TOKEN_DEDENT) || parser_check(parser,TOKEN_EOF)){
+        return true;
+    }
+
+    parser_error(parser,2,err_msg);
+    return false;
 }
 
 // načte hodnotu do parser.peek
@@ -308,7 +327,10 @@ static AstNode *parse_func_def(Parser *parser){
         ast_block_add_stmt(blk,ret);
         func->data.FuncDef.body = blk;
 
-        // konec radku check
+        if(!expect_endof_stmt(parser,"Ocekavan konec radku za jednoradkovou funkci")){
+            ast_free(func);
+            return NULL;
+        }
     }
     return func;
 }
@@ -460,6 +482,11 @@ static AstNode *parse_var_decl(Parser *parser, bool is_mutable){
         ast_free(decl);
         return NULL;
     }
+
+    if(!expect_endof_stmt(parser,"Ocekavan konec radku po deklaraci promenne")){
+        ast_free(decl);
+        return NULL;
+    }
     return decl;
 }
 
@@ -489,11 +516,19 @@ static AstNode *parse_assign(Parser *parser){
             return NULL;
         }
         free(id_name);
+        if (!expect_endof_stmt(parser, "Ocekavan konec radku za prirazenim")) {
+            ast_free_node(assign);
+            return NULL;
+        }
         return assign;
     } else if (parser_check(parser,TOKEN_LPAREN)){ // ID(<args>)
         AstNode *call = parse_func_call(parser,id_name,line);
         free(id_name);
         if(!call) return NULL;
+        if (!expect_endof_stmt(parser, "Ocekavan konec radku za volanim funkce")) {
+            ast_free_node(call);
+            return NULL;
+        }
         return call;
     } else{
         free(id_name);
@@ -656,7 +691,10 @@ static AstNode *parse_return_stmt(Parser *parser){
         }
     }
     // NEWLINE
-
+    if (!expect_endof_stmt(parser, "Ocekavan konec radku za prikazem 'return'")) {
+        ast_free_node(ret);
+        return NULL;
+    }
     return ret;
 }
 

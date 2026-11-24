@@ -37,6 +37,54 @@ static int get_binop_info(TokenType tok_type,AstOpType *out_op){
     }
 }
 
+static char *expr_str(const char *s) {
+    if (!s) return NULL;
+    size_t len = strlen(s) + 1;
+    char *copy = (char *)malloc(len);
+    if (copy) memcpy(copy, s, len);
+    return copy;
+}
+static AstNode *parse_expr_call(Parser *parser,const char *func_name,int line){
+    if(!parser_expect(parser,TOKEN_LPAREN,"Ocekavana '(' pri volani funkce")){
+        return NULL;
+    }
+
+    AstNode *call = ast_create_node(NODE_FUNC_CALL,line);
+    if(!call){
+        parser_error(parser,99,"Nedostatek pameti pro NODE_FUNC_CALL");
+        return NULL;
+    }
+    call->data.FuncCall.func_name = expr_str(func_name);
+    if(!call->data.FuncCall.func_name){
+        ast_free(call);
+        parser_error(parser,99,"Nedostatek pameti pro volani funkce");
+        return NULL;
+    }
+
+    // dokud jsme uvnitř závorek <args>
+    if(!parser_check(parser,TOKEN_RPAREN)){
+        while(parser->error_code == 0){
+            AstNode *arg = parse_expr(parser);
+            if(!arg || !ast_fcall_add_arg(call,arg)){
+                ast_free(arg);
+                ast_free(call);
+                return NULL;
+            }
+            if(parser_check(parser,TOKEN_COMMA)){
+                parser_advance(parser);
+            } else {
+                break;
+            }
+        }
+    }
+    // )
+    if(!parser_expect(parser,TOKEN_RPAREN,"Ocekavana ')' za argumenty"))
+    {
+        ast_free(call);
+        return NULL;
+    }
+    return call;
+}
 AstNode *parse_expr(Parser *parser){
     
 }

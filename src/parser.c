@@ -34,7 +34,6 @@ static char *str_duplicate(const char *s){
     return copy;
 }
 
-// pomocná funkce na volání erroru
 void parser_error(Parser *parser,int err_code, const char *msg){
     if(!parser) return;
     if(parser->error_code == 0){
@@ -54,7 +53,7 @@ bool parser_init(Parser *parser, FILE *source) {
     scanner_init(source);
     parser->current = get_next_token();
     if (parser->current.type == TOKEN_ERROR) {
-        // CHYBA error 1?
+        parser_error(parser, 1, "Lexikalni chyba na zacatku souboru");
         return false;
     }
     return true;
@@ -81,7 +80,7 @@ bool parser_advance(Parser *parser) {
         parser->has_peek = false;
 
         if (parser->current.type == TOKEN_ERROR) {
-            // CHYBA 1?
+            parser_error(parser, 1, "Lexikalni chyba pri cteni tokenu");
             return false;
         }
         return true;
@@ -89,7 +88,7 @@ bool parser_advance(Parser *parser) {
 
     parser->current = get_next_token();
     if (parser->current.type == TOKEN_ERROR) {
-        // CHYBA 1 ?
+        parser_error(parser, 1, "Lexikalni chyba pri cteni tokenu");
         return false;
     }
     return true;
@@ -110,27 +109,25 @@ static bool expect_endof_stmt(Parser *parser,const char *err_msg){
     return false;
 }
 
-// pomocná funkce na přeskočení NEWLINE
 void parser_skip(Parser *parser){
     while(parser && parser->error_code == 0 && parser_check(parser,TOKEN_NEWLINE)){
         parser_advance(parser);
     }
 }
-// načte hodnotu do parser.peek
-Token *parser_peek(Parser *parser) {
+
+const Token *parser_peek(Parser *parser) {
     if (!parser)
         return NULL;
     if (!parser->has_peek) {
         parser->peek = get_next_token();
         if (parser->peek.type == TOKEN_ERROR) {
-            // CHYBA 1 ?
+            parser_error(parser, 1, "Lexikalni chyba pri parser_peek");
         }
         parser->has_peek = true;
     }
     return &parser->peek;
 }
 
-// kontroluje či TOKEN se rovná očekávanému typu
 bool parser_check(const Parser *parser, TokenType expected_type) {
     if (!parser) return false;
     return parser->current.type == expected_type;
@@ -532,7 +529,7 @@ static AstNode *parse_assign(Parser *parser){
             return NULL;
         }
         if (!expect_endof_stmt(parser, "Ocekavan konec radku za prirazenim")) {
-            ast_free_node(assign);
+            ast_free(assign);
             return NULL;
         }
         return assign;

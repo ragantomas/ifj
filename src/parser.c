@@ -39,7 +39,7 @@ void parser_error(Parser *parser,int err_code, const char *msg){
     if(!parser) return;
     if(parser->error_code == 0){
         parser->error_code = err_code;
-        fprint(stderr,"Error %d, radek %d: %s (nalezeno %s)\n",err_code,parser->current.line,msg,token_type_to_string(parser->current.type));
+        fprintf(stderr,"Error %d, radek %d: %s (nalezeno %s)\n",err_code,parser->current.line,msg,token_type_to_string(parser->current.type));
     }
 }
 
@@ -110,6 +110,12 @@ static bool expect_endof_stmt(Parser *parser,const char *err_msg){
     return false;
 }
 
+// pomocná funkce na přeskočení NEWLINE
+void parser_skip(Parser *parser){
+    while(parser && parser->error_code == 0 && parser_check(parser,TOKEN_NEWLINE)){
+        parser_advance(parser);
+    }
+}
 // načte hodnotu do parser.peek
 Token *parser_peek(Parser *parser) {
     if (!parser)
@@ -152,7 +158,7 @@ int parser_funguj(Parser *parser, AstNode **ast){
     AstNode *program = parse_program(parser);
     if(parser->error_code != 0 || !program){
         ast_free(program);
-        return 2; // TODO errory
+        return (parser->error_code != 0 )? parser->error_code : 2; 
     }
 
     *ast = program;
@@ -162,8 +168,8 @@ int parser_funguj(Parser *parser, AstNode **ast){
 // ----------ZAČÁTEK ANALÝZY----------
 // <program> :: ... "import" "ifj26" "." "*" NEWLINE
 static AstNode *parse_program(Parser *parser){
-    // SKIP BÍLÝCH ZNAKU
-
+    // přeskočení bílých znaků
+    parser_skip(parser);
     // "import"
     if(!parser_expect(parser,TOKEN_KW_IMPORT,"Ocekavame klicove slovo IMPORT na zacatku")){
         return NULL;
@@ -173,6 +179,7 @@ static AstNode *parse_program(Parser *parser){
         parser_error(parser,2,"Ocekavame identifikator ifj26 v prologu");
         return NULL;
     }
+    parser_advance(parser);
     // "." "*" NEWLINE
     if(!parser_expect(parser,TOKEN_DOT,"Ocekavame tecku v prologu")) return NULL;
     if(!parser_expect(parser,TOKEN_MUL,"Ocekavame hvezdicku v prologu")) return NULL;
@@ -185,6 +192,7 @@ static AstNode *parse_program(Parser *parser){
     }
 
     // SKIP BÍLÝCH ZNAKU
+    parser_skip(parser);
 
     // <func_list> :: <func_def> <func_list> || $
     while(!parser_check(parser,TOKEN_EOF) && parser->error_code ==0){
@@ -200,6 +208,7 @@ static AstNode *parse_program(Parser *parser){
             return NULL;
         }
         // SKIP BÍLÝCH ZNAKU
+        parser_skip(parser);
     }
 
     if(parser->error_code != 0){
@@ -226,6 +235,7 @@ static AstNode *parse_func_def(Parser *parser){
         is_main = true;
         parser_advance(parser);
         // SKIP BÍLÝCH ZNAKU
+        parser_skip(parser);
     }
     // "def"
     if(!parser_expect(parser,TOKEN_KW_DEF,"Ocekavana definice funkce 'def'")) return NULL;
@@ -307,7 +317,7 @@ static AstNode *parse_func_def(Parser *parser){
         }
     } else { // jednoradkova
         int expr_line = parser->current.line;
-        AstNode *expr = expr_parse(parser); // TODO (to nevim jak:D)(precedencni?)
+        AstNode *expr = parse_expr(parser); 
         if(!expr){
             ast_free(func);
             return NULL;
@@ -315,7 +325,7 @@ static AstNode *parse_func_def(Parser *parser){
 
         AstNode *ret = ast_create_node(NODE_RETURN,expr_line);
         AstNode *blk = ast_create_node(NODE_BLOCK,expr_line);
-        if(!ret || blk){
+        if(!ret || !blk){
             ast_free(expr);
             ast_free(ret);
             ast_free(blk);
@@ -346,7 +356,7 @@ static AstNode *parse_param(Parser *parser){
 
     AstNode *param = ast_create_node(NODE_PARAM,parser->current.line);
     if(!param){
-        parser_error(parser,2,"Nedostatek pameti pro NODE_PARAM");
+        parser_error(parser,99,"Nedostatek pameti pro NODE_PARAM");
         return NULL;
     }
     param->data.Param.name = str_duplicate(parser->current.attr.str_val);
@@ -373,6 +383,8 @@ static AstNode *parse_param(Parser *parser){
 
 // <block> :: INDENT <stmt> <stmt_list> DEDENT
 static AstNode *parse_block(Parser *parser){
+    // SKIP BÍLÝCH ZNAKŮ
+    parser_skip(parser);
     int line = parser->current.line;
     if(!parser_expect(parser,TOKEN_INDENT,"Ocekavano odsazeni INDENT")){
         return NULL;
@@ -384,6 +396,8 @@ static AstNode *parse_block(Parser *parser){
         return NULL;
     }
 
+    // SKIP BÍLÝCH ZNAKŮ
+    parser_skip(parser);
     // je tam něco?
     if (parser_check(parser, TOKEN_DEDENT) || parser_check(parser, TOKEN_EOF)) {
         parser_error(parser, 2, "Odsazeny blok nesmi byt prazdny");
@@ -404,6 +418,8 @@ static AstNode *parse_block(Parser *parser){
             parser_error(parser,99,"Nedostatek pameti pro pridani prikazu do bloku");
             return NULL;
         }
+        // SKIP BÍLÝCH ZNAKŮ
+        parser_skip(parser);
     }
 
     if(!parser_expect(parser,TOKEN_DEDENT,"Ocekavano ukonceni bloku DEDENTEM")){
@@ -448,7 +464,7 @@ static AstNode *parse_var_decl(Parser *parser, bool is_mutable){
     // inicializace
     AstNode *decl = ast_create_node(NODE_VAR_DECL,line);
     if(!decl){
-        parser_error(parser,2,"Nedostatek pameti pro NODE_VAR_DECL");
+        parser_error(parser,99,"Nedostatek pameti pro NODE_VAR_DECL");
         return NULL;
     }
     decl->data.VarDecl.is_mutable = is_mutable;
@@ -462,7 +478,7 @@ static AstNode *parse_var_decl(Parser *parser, bool is_mutable){
     parser_advance(parser);
 
     // [: <return_type>]
-    if(parser_check(parser,TOKEN_IDENTIFIER)){
+    if(parser_check(parser,TOKEN_COLON)){
         parser_advance(parser);
         decl->data.VarDecl.declared_type = parse_type(parser);
         if(parser->error_code != 0){
@@ -477,7 +493,7 @@ static AstNode *parse_var_decl(Parser *parser, bool is_mutable){
         return NULL;
     }
 
-    decl->data.VarDecl.expr = expr_parse(parser); // zas precedencka?
+    decl->data.VarDecl.expr = parse_expr(parser); 
     if(!decl->data.VarDecl.expr){
         ast_free(decl);
         return NULL;
@@ -515,7 +531,6 @@ static AstNode *parse_assign(Parser *parser){
             ast_free(assign);
             return NULL;
         }
-        free(id_name);
         if (!expect_endof_stmt(parser, "Ocekavan konec radku za prirazenim")) {
             ast_free_node(assign);
             return NULL;
@@ -548,7 +563,7 @@ static AstNode *parse_func_call(Parser *parser, const char *func_name, int line)
         parser_error(parser,99,"Nedostatek pameti pro NODE_FUNC_CALL");
         return NULL;
     }
-    call->data.FuncCall.func_name = str_duplicate(parser->current.attr.str_val);
+    call->data.FuncCall.func_name = str_duplicate(func_name);
     if(!call->data.FuncCall.func_name){
         ast_free(call);
         parser_error(parser,99,"Nedostatek pameti pro nazev volane funkce");
@@ -586,7 +601,7 @@ static AstNode *parse_if_stmt(Parser *parser){
 
     AstNode *if_node = ast_create_node(NODE_IF,line);
     if(!if_node){
-        parser_error(parser,2,"Nedostatek pameti pro NODE_IF");
+        parser_error(parser,99,"Nedostatek pameti pro NODE_IF");
         return NULL;
     }
 
@@ -616,10 +631,17 @@ static AstNode *parse_if_stmt(Parser *parser){
         return NULL;
     }
 
-    // bile znaky?
+    // SKIP BÍLÝCH ZNAKŮ
+    parser_skip(parser);
 
     // else
     if(!parser_expect(parser,TOKEN_KW_ELSE,"Ocekevame klicove slovo else")){
+        ast_free(if_node);
+        return NULL;
+    }
+
+    // NEWLINE
+    if(!parser_expect(parser,TOKEN_NEWLINE,"Ocekevame konec radku po else")){
         ast_free(if_node);
         return NULL;
     }
@@ -702,11 +724,11 @@ static AstNode *parse_return_stmt(Parser *parser){
 static AstDataType parse_type(Parser *parser){
     AstDataType type = AST_TYPE_UNKNOWN;
     switch(parser->current.type){
-        case AST_TYPE_INT: type = AST_TYPE_INT; break;
-        case AST_TYPE_DOUBLE: type = AST_TYPE_DOUBLE; break;
-        case AST_TYPE_STRING: type = AST_TYPE_STRING; break;
-        case AST_TYPE_UNIT: type = AST_TYPE_UNIT; break;
-        case AST_TYPE_BOOL: type = AST_TYPE_BOOL; break;    // rozsireni
+        case TOKEN_KW_INT: type = AST_TYPE_INT; break;
+        case TOKEN_KW_DOUBLE: type = AST_TYPE_DOUBLE; break;
+        case TOKEN_KW_STRING: type = AST_TYPE_STRING; break;
+        case TOKEN_KW_UNIT: type = AST_TYPE_UNIT; break;
+        case TOKEN_KW_BOOLEAN: type = AST_TYPE_BOOL; break;    // rozsireni
         default:
             parser_error(parser,2,"Ocekavame datovy typ(int,double,string,unit nebo bool)");
             return AST_TYPE_UNKNOWN;

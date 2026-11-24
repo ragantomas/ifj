@@ -23,6 +23,7 @@ static AstNode *parse_func_call(Parser *p,const char *func_name, int line);
 static AstNode *parse_if_stmt(Parser *p);
 static AstNode *parse_while_stmt(Parser *p);
 static AstNode *parse_return_stmt(Parser *p);
+static AstDataType parse_type(Parser *p);
 
 // pomocná funkce na volání erroru
 void parser_error(Parser *parser,int err_code, const char *msg){
@@ -112,7 +113,197 @@ bool parser_expect(Parser *parser, TokenType expected_type, const char *err_msg)
     if (parser->current.type == expected_type) {
         return parser_advance(parser);
     }
-
     parser_error(parser, 2, err_msg ? err_msg : "Neocekavany token");
     return false;
+}
+
+int parser_funguj(Parser *parser, AstNode **ast){
+    if(!parser || !ast) return 99;
+    *ast = NULL;
+
+    if(parser->error_code != 0){
+        return parser->error_code;
+    }
+
+    AstNode *program = parse_program(parser);
+    if(parser->error_code != 0 || !program){
+        ast_free(program);
+        return 2; // TODO errory
+    }
+
+    *ast = program;
+    return 0;
+}
+
+// ----------ZAČÁTEK ANALÝZY----------
+// <program> :: ... "import" "ifj26" "." "*" NEWLINE
+static AstNode *parse_program(Parser *parser){
+    // SKIP BÍLÝCH ZNAKU
+
+    // "import"
+    if(!parser_expect(parser,TOKEN_KW_IMPORT,"Očekáváme klíčové slovo IMPORT na začátku")){
+        return NULL;
+    }
+    // "ifj26"
+    if(!parser_check(parser,TOKEN_IDENTIFIER) || !parser->current.attr.str_val || strcmp(parser->current.attr.str_val, "ifj26") != 0){
+        parser_error(parser,2,"Očekáváme identifikátor ifj26 v prologu");
+        return NULL;
+    }
+    // "." "*" NEWLINE
+    if(!parser_expect(parser,TOKEN_DOT,"Očekáváme tečku v prologu")) return NULL;
+    if(!parser_expect(parser,TOKEN_MUL,"Očekáváme hvězdičku v prologu")) return NULL;
+    if(!parser_expect(parser,TOKEN_NEWLINE,"Očekáváme konec řádku v prologu")) return NULL;
+
+    AstNode *program = ast_create_node(NODE_PROGRAM,parser->current.line);
+    if(!program){
+        parser_error(parser,99,"Nedostatek paměti pro NODE_PROGRAM");
+        return NULL;
+    }
+
+    // SKIP BÍLÝCH ZNAKU
+
+    // <func_list> :: <func_def> <func_list> || $
+    while(!parser_check(parser,TOKEN_EOF) && parser->error_code ==0){
+        AstNode *func = parse_func_def(parser);
+        if(!func){
+            ast_free(program);
+            return NULL;
+        }
+        if(!ast_program_add_func(program,func)){
+            ast_free(func);
+            ast_free(program);
+            parser_error(parser,99," Nedostatek paměti při přidávání do AST");
+            return NULL;
+        }
+        // SKIP BÍLÝCH ZNAKU
+    }
+
+    if(parser->error_code != 0){
+        ast_free(program);
+        return NULL;
+    }
+
+    return program;
+}
+
+// <func_def> :: [@ "main"] "def" ID "(" <params> ")" [ ":" <return_type> ]  "=" <func_body>
+static AstNode *parse_func_def(Parser *parser){
+    // inicializace základni funkce
+    int line = parser->current.line;
+    bool is_main = false;
+
+    // je to main?
+    if(parser_check(parser,TOKEN_AT)){
+        parser_advance(parser);
+        if(!parser_check(parser, TOKEN_IDENTIFIER) || !parser->current.attr.str_val || strcmp(parser->current.attr.str_val,"main") != 0){
+            parser_error(parser,2,"Očekáváno main za @");
+            return NULL;
+        }
+        is_main = true;
+        parser_advance(parser);
+        // SKIP BÍLÝCH ZNAKU
+    }
+    // "def"
+    if(!parser_expect(parser,TOKEN_KW_DEF,"Očekáváná definice funkce 'def'")) return NULL;
+    // ID
+    if(!parser_check(parser,TOKEN_IDENTIFIER)){
+        parser_error(parser,2,"Očekávaný název definice funkce za 'def'");
+        return NULL;
+    }
+
+    // vytvoření uzlu funkce
+    AstNode *func = ast_create_node(NODE_FUNC_DEF,line);
+    if(!func){
+        parser_error(parser,99,"Nedostatek paměti pro NODE_FUNC_DEF");
+        return NULL;
+    }
+    func->data.FuncDef.is_main = is_main;
+    func->data.FuncDef.return_type = AST_TYPE_UNKNOWN;
+    // func->data.FuncDef.name = str_duplicate(parser->current.attr.str_val);
+    if(!func->data.FuncDef.name){
+        ast_free_node(func);
+        parser_error(parser,99,"Nedostatek místa pro jméno funkce");
+        return NULL;
+    }
+
+    parser_advance(parser);
+    // "("
+    if(!parser_expect(parser,TOKEN_LPAREN,"Očekávaná ( za názvem funkce")){
+        ast_free(func);
+        return NULL;
+    }
+
+    // ")" nebo <params>
+    if(!parser_check(parser,TOKEN_RPAREN)){
+        // máme parametry
+        while(parser->error_code == 0){
+            AstNode *param = parse_param(parser);
+            if(!param || !ast_func_add_param(func,param)){
+                ast_free(param);
+                ast_free(func);
+                return NULL;
+            }
+            if(parser_check(parser,TOKEN_COMMA)){ // pokud vidíš čarku pokracuj v params
+                parser_advance(parser);
+            } else {
+                break;
+            }
+        }
+    }
+
+    // ")"
+    if(!parser_expect(parser,TOKEN_RPAREN, "Očekávaná ) za parametry")){
+        ast_free(func);
+        return NULL;
+    }
+
+    // máme ":" ? pokud ano <return_type>
+    if(parser_check(parser,TOKEN_COLON)){
+        parser_advance(parser);
+        func->data.FuncDef.return_type = parse_type(parser);
+        if(parser->error_code != 0){
+            ast_free(func);
+            return NULL;
+        }
+    }
+
+    // "="
+    if(!parser_expect(parser,TOKEN_ASSIGN,"Očekáváno '=' v hlavičce funkce")){
+        ast_free(func);
+        return NULL;
+    }
+
+    // jedno nebo víceřadkový tvar funkce
+    if(parser_check(parser,TOKEN_NEWLINE)){
+        parser_advance(parser);
+        func->data.FuncDef.body = parse_block(parser);
+        if(!func->data.FuncDef.body){
+            ast_free(func);
+            return NULL;
+        }
+    } else { // jednoradkova
+        int expr_line = parser->current.line;
+        AstNode *expr = expr_parse(parser); // TODO (to nevim jak:D)(precedencni?)
+        if(!expr){
+            ast_free(func);
+            return NULL;
+        }
+
+        AstNode *ret = ast_create_node(NODE_RETURN,expr_line);
+        AstNode *blk = ast_create_node(NODE_BLOCK,expr_line);
+        if(!ret || blk){
+            ast_free(expr);
+            ast_free(ret);
+            ast_free(blk);
+            ast_free(func);
+            parser_error(parser,99,"Nedostatek paměti pro tělo funkce");
+            return NULL;
+        }
+        ret->data.ReturnStmt.expr = expr;
+        ast_block_add_stmt(blk,ret);
+        func->data.FuncDef.body = blk;
+
+        // konec radku check
+    }
+    return func;
 }

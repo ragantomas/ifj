@@ -85,6 +85,7 @@ bool parser_advance(Parser *parser) {
     return true;
 }
 
+// načte hodnotu do parser.peek
 Token *parser_peek(Parser *parser) {
     if (!parser)
         return NULL;
@@ -98,8 +99,20 @@ Token *parser_peek(Parser *parser) {
     return &parser->peek;
 }
 
-static bool expect_end_of_stmt(Parser *p){
-    if(!p) return false;
+// kontroluje či TOKEN se rovná očekávanému typu
+bool parser_check(const Parser *parser, TokenType expected_type) {
+    if (!parser) return false;
+    return parser->current.type == expected_type;
+}
 
-    
+// kontroluje TOKEN a posouvá dál
+bool parser_expect(Parser *parser, TokenType expected_type, const char *err_msg) {
+    if (!parser || parser->error_code != 0) return false;
+
+    if (parser->current.type == expected_type) {
+        return parser_advance(parser);
+    }
+
+    parser_error(parser, 2, err_msg ? err_msg : "Neocekavany token");
+    return false;
 }

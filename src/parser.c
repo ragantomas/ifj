@@ -17,8 +17,8 @@ static AstNode *parse_func_def(Parser *p);
 static AstNode *parse_param(Parser *p);
 static AstNode *parse_block(Parser *p);
 static AstNode *parse_statement(Parser *p);
-static AstNode *parse_var_decl(Parser *p);
-static AstNode *parse_assign(Parser *p, bool is_mutable);
+static AstNode *parse_var_decl(Parser *p, bool is_mutable);
+static AstNode *parse_assign(Parser *p);
 static AstNode *parse_func_call(Parser *p,const char *func_name, int line);
 static AstNode *parse_if_stmt(Parser *p);
 static AstNode *parse_while_stmt(Parser *p);
@@ -349,6 +349,7 @@ static AstNode *parse_param(Parser *parser){
     return param;
 }
 
+// <block> :: INDENT <stmt> <stmt_list> DEDENT
 static AstNode *parse_block(Parser *parser){
     int line = parser->current.line;
     if(!parser_expect(parser,TOKEN_INDENT,"Ocekavano odsazeni INDENT")){
@@ -368,7 +369,7 @@ static AstNode *parse_block(Parser *parser){
         return NULL;
     }
 
-    // dokud jsme v těle funkce
+    // dokud jsme v těle funkce , <stmt_list>
     while(!parser_check(parser,TOKEN_DEDENT) && !parser_check(parser,TOKEN_EOF) && parser->error_code == 0){
         AstNode *stmt = parse_statement(parser);
         if(!stmt){
@@ -389,4 +390,25 @@ static AstNode *parse_block(Parser *parser){
     }
 
     return block;
+}
+
+// <stmt> :: <var_decl> || <if_stmt> || <while_stmt> || <return_stmt> || <id_stmt>   <stmt_list>
+static AstNode *parse_statement(Parser *parser){
+    switch(parser->current.type){
+        case TOKEN_KW_VAL:
+            return parse_var_decl(parser, false);
+        case TOKEN_KW_VAR:
+            return parse_var_decl(parser, true);
+        case TOKEN_KW_IF:
+            return parse_if_stmt(parser);
+        case TOKEN_KW_WHILE:
+            return parse_while_stmt(parser);
+        case TOKEN_KW_RETURN:
+            return parse_return_stmt(parser);
+        case TOKEN_IDENTIFIER:
+            return parse_assign(parser);
+        default :
+            parser_error(parser,2,"Neocekavany zacatek prikazu");
+            return NULL;
+    }
 }

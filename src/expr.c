@@ -12,31 +12,69 @@
 #include <stdlib.h>
 #include <string.h>
 
-// vrací binární prioritu operace(1 nejnižší, 6 nejvyšší)
-static int get_binop_info(TokenType tok_type,AstOpType *out_op){
-    switch(tok_type){
-        case TOKEN_OR: *out_op = OP_OR; return 1;
-        case TOKEN_AND: *out_op = OP_AND; return 2;
+typedef enum {
+    P_MUL_DIV = 0,  // * a /
+    P_ADD_SUB,      // + a -
+    P_REL,          // relace
+    P_EQ_NEQ,       // == !=
+    P_AND,          // &&
+    P_OR,           // ||
+    P_UNARY,        // -u a !
+    P_LPAREN,       // (
+    P_RPAREN,       // )
+    P_COMMA,        // ,
+    P_ID_LIT,       // i (identifikator nebo literal)
+    P_DOLLAR,       // $ (dno zasobniku / konec vyrazu)
+    P_TABLE_SIZE
+} PrecSymbol;
 
-        case TOKEN_EQ: *out_op = OP_EQ; return 3;
-        case TOKEN_NEQ: *out_op = OP_NEQ; return 3;
+typedef enum {
+    A_ERR = 0,  // syntaktická chyba
+    A_SHIFT,    // <
+    A_REDUCE,   // >
+    A_EQUAL,    // =
+    A_ACCEPT    // JUPI konec
+}PrecAction;
 
-        case TOKEN_LT: *out_op = OP_LT; return 4;
-        case TOKEN_LTE: *out_op = OP_LTE; return 4;
-        case TOKEN_GT: *out_op = OP_GT; return 4;
-        case TOKEN_GTE: *out_op = OP_GTE; return 4;
+// 2D precedenční tabulka - wow
+static const PrecAction PREC_TABLE[P_TABLE_SIZE][P_TABLE_SIZE] = {
+    /*               * /       + -       rel       == !=     &&        ||        -u !      (         )         ,         i         $     */
+    /* * /    */ { A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_SHIFT,  A_SHIFT,  A_REDUCE, A_REDUCE, A_SHIFT,  A_REDUCE },
+    /* + -    */ { A_SHIFT,  A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_SHIFT,  A_SHIFT,  A_REDUCE, A_REDUCE, A_SHIFT,  A_REDUCE },
+    /* rel    */ { A_SHIFT,  A_SHIFT,  A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_SHIFT,  A_SHIFT,  A_REDUCE, A_REDUCE, A_SHIFT,  A_REDUCE },
+    /* == !=  */ { A_SHIFT,  A_SHIFT,  A_SHIFT,  A_REDUCE, A_REDUCE, A_REDUCE, A_SHIFT,  A_SHIFT,  A_REDUCE, A_REDUCE, A_SHIFT,  A_REDUCE },
+    /* &&     */ { A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_REDUCE, A_REDUCE, A_SHIFT,  A_SHIFT,  A_REDUCE, A_REDUCE, A_SHIFT,  A_REDUCE },
+    /* ||     */ { A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_REDUCE, A_SHIFT,  A_SHIFT,  A_REDUCE, A_REDUCE, A_SHIFT,  A_REDUCE },
+    /* -u !   */ { A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_SHIFT,  A_SHIFT,  A_REDUCE, A_REDUCE, A_SHIFT,  A_REDUCE },
+    /* (      */ { A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_EQUAL,  A_EQUAL,  A_SHIFT,  A_ERR    },
+    /* )      */ { A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_ERR,    A_ERR,    A_REDUCE, A_REDUCE, A_ERR,    A_REDUCE },
+    /* ,      */ { A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_EQUAL,  A_EQUAL,  A_SHIFT,  A_ERR    },
+    /* i      */ { A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_ERR,    A_EQUAL,  A_REDUCE, A_REDUCE, A_ERR,    A_REDUCE },
+    /* $      */ { A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_SHIFT,  A_ERR,    A_ERR,    A_SHIFT,  A_ACCEPT }
+};
 
-        case TOKEN_PLUS: *out_op = OP_ADD; return 5;
-        case TOKEN_MINUS: *out_op = OP_SUB; return 5;
+// -----ZASOBNIK-----
+typedef enum {
+    ITEM_TERMINAL,
+    ITEM_NONTERM,
+    ITEM_HANDLE_START
+} StackItemKind;
 
-        case TOKEN_MUL: *out_op = OP_MUL; return 6;
-        case TOKEN_DIV: *out_op = OP_DIV; return 6;
+typedef struct {
+    StackItemKind kind;
+    PrecSymbol symbol;
+    TokenType tok_type;
+    int line;
+    AstNode *node;
+} StackItem;
 
-        default:
-            return 0;
-    }
-}
+typedef struct {
+    StackItem *items;
+    size_t count;
+    size_t capacity;
+} PrecStack;
 
+// pomocná funkce na kopírovaní názvů
 static char *expr_str(const char *s) {
     if (!s) return NULL;
     size_t len = strlen(s) + 1;
@@ -44,47 +82,8 @@ static char *expr_str(const char *s) {
     if (copy) memcpy(copy, s, len);
     return copy;
 }
-static AstNode *parse_expr_call(Parser *parser,const char *func_name,int line){
-    if(!parser_expect(parser,TOKEN_LPAREN,"Ocekavana '(' pri volani funkce")){
-        return NULL;
-    }
 
-    AstNode *call = ast_create_node(NODE_FUNC_CALL,line);
-    if(!call){
-        parser_error(parser,99,"Nedostatek pameti pro NODE_FUNC_CALL");
-        return NULL;
-    }
-    call->data.FuncCall.func_name = expr_str(func_name);
-    if(!call->data.FuncCall.func_name){
-        ast_free(call);
-        parser_error(parser,99,"Nedostatek pameti pro volani funkce");
-        return NULL;
-    }
-
-    // dokud jsme uvnitř závorek <args>
-    if(!parser_check(parser,TOKEN_RPAREN)){
-        while(parser->error_code == 0){
-            AstNode *arg = parse_expr(parser);
-            if(!arg || !ast_fcall_add_arg(call,arg)){
-                ast_free(arg);
-                ast_free(call);
-                return NULL;
-            }
-            if(parser_check(parser,TOKEN_COMMA)){
-                parser_advance(parser);
-            } else {
-                break;
-            }
-        }
-    }
-    // )
-    if(!parser_expect(parser,TOKEN_RPAREN,"Ocekavana ')' za argumenty"))
-    {
-        ast_free(call);
-        return NULL;
-    }
-    return call;
-}
+//
 AstNode *parse_expr(Parser *parser){
     
 }

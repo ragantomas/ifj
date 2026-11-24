@@ -463,6 +463,45 @@ static AstNode *parse_var_decl(Parser *parser, bool is_mutable){
     return decl;
 }
 
+// ID = <expr> || ID(<args>)
+static AstNode *parse_assign(Parser *parser){
+    int line = parser->current.line;
+    char *id_name = str_duplicate(parser->current.attr.str_val);
+    if(!id_name){
+        parser_error(parser,99,"Nedostatek pameti pro nazev identifikatoru");
+        return NULL;
+    }
+    parser_advance(parser);
+
+    // ID = <expr>
+    if(parser_check(parser,TOKEN_ASSIGN)){
+        parser_advance(parser);
+        AstNode *assign = ast_create_node(NODE_ASSIGN,line);
+        if(!assign){
+            free(id_name);
+            parser_error(parser,99,"Nedostatek pameti pro NODE_ASSIGN");
+            return NULL;
+        }
+        assign->data.Assign.name = id_name;
+        assign->data.Assign.value = parse_expr(parser);
+        if(!assign->data.Assign.value){
+            ast_free(assign);
+            return NULL;
+        }
+        free(id_name);
+        return assign;
+    } else if (parser_check(parser,TOKEN_LPAREN)){ // ID(<args>)
+        AstNode *call = parse_func_call(parser,id_name,line);
+        free(id_name);
+        if(!call) return NULL;
+        return call;
+    } else{
+        free(id_name);
+        parser_error(parser,2,"Ocekavame '=' nebo '(' za identifikatorem");
+        return NULL;
+    }
+}
+
 // ID "(" <args> ")"
 // <args> :: <expr> <args_c>
 // <args_c> :: , <expr> <args_c> || $

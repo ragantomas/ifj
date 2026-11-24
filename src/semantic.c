@@ -588,8 +588,8 @@ static SemanticError semantic_check_block(SemanticContext *ctx, AstNode *block,
         if (err != SEM_OK) {
             if (create_scope == true) {
                 scopestack_pop(ctx->stack);
-                return err;
             }
+            return err;
         }
 
         if (stmt_returns == true) {
@@ -806,12 +806,12 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt, Da
                 return SEM_OK;
             }
         } else {
-            if (ctx->current_return_type != TYPE_UNIT &&
-                semantic_typecheck(ctx->current_return_type, ret_type) == false) {
+            if (ctx->current_return_type != TYPE_UNIT) {
                 return SEM_ERR_TYPE;
             } else {
                 *result_type = TYPE_UNIT;
                 *always_returns = true;
+                return SEM_OK;
             }
         }
     }
@@ -819,6 +819,94 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt, Da
     default:
         return ERR_INTERNAL;
     }
+}
+
+static SemanticError semantic_check_func(SemanticContext *ctx, AstNode *func) {
+    if (ctx == NULL || func == NULL || func->type != NODE_FUNC_DEF) {
+        return ERR_INTERNAL;
+    }
+
+    if (func->data.FuncDef.name == NULL || func->data.FuncDef.body == NULL) {
+        return ERR_INTERNAL;
+    }
+
+    SymtableItem *func_item = symtable_search(ctx->symtable, func->data.FuncDef.name);
+
+    if (func_item == NULL) {
+        return ERR_INTERNAL;
+    }
+
+    ctx->current_return_type = func_item->data_type;
+    ctx->has_explicit_return = func->data.FuncDef.return_type != AST_TYPE_UNKNOWN;
+    ctx->has_return = false;
+
+    if (scopestack_push(ctx->stack, 431) == false) {
+        return ERR_INTERNAL;
+    }
+
+    for (int i = 0; i < func->data.FuncDef.param_count; i++) {
+        AstNode *param = func->data.FuncDef.params[i];
+
+        if (param == NULL || param->type != NODE_PARAM || param->data.Param.name == NULL) {
+            scopestack_pop(ctx->stack);
+            return ERR_INTERNAL;
+        }
+
+        SymtableItem *param_item = scopestack_insert(ctx->stack, param->data.Param.name);
+
+        if (param_item == NULL) {
+            scopestack_pop(ctx->stack);
+            return ERR_INTERNAL;
+        }
+
+        param_item->kind = KIND_VARIABLE;
+        param_item->is_editable = false;
+        param_item->data_type = ast_type_to_datatype(param->data.Param.type);
+    }
+
+    DataType body_type = TYPE_UNKNOWN;
+    bool body_returns = false;
+
+    SemanticError err =
+        semantic_check_block(ctx, func->data.FuncDef.body, &body_type, &body_returns, false);
+
+    scopestack_pop(ctx->stack);
+
+    if (err != SEM_OK) {
+        return err;
+    }
+
+    if (ctx->has_explicit_return == true) {
+        if (ctx->current_return_type != TYPE_UNIT && body_returns == false) {
+            if (semantic_typecheck(ctx->current_return_type, body_type) == false) {
+                return SEM_ERR_TYPE;
+            }
+        }
+    } else if (body_type == TYPE_UNKNOWN || body_type == TYPE_BOOL) {
+        return SEM_ERR_TYPE;
+    } else if (func->data.FuncDef.is_main == true && body_type != TYPE_UNIT) {
+        return SEM_ERR_TYPE;
+    } else {
+        func_item->data_type = body_type;
+    }
+
+    return SEM_OK;
+}
+
+static SemanticError semantic_check_functions(SemanticContext *ctx, AstNode *program) {
+    if (ctx == NULL || program == NULL || program->type != NODE_PROGRAM) {
+        return ERR_INTERNAL;
+    }
+
+    for (int i = 0; i < program->data.Program.func_count; i++) {
+        SemanticError err = semantic_check_func(ctx, program->data.Program.functions[i]);
+
+        if (err != SEM_OK) {
+            return err;
+        }
+    }
+
+    return SEM_OK;
 }
 
 SemanticError semantic_analyze(SemanticContext *ctx, AstNode *root) {
@@ -832,5 +920,5 @@ SemanticError semantic_analyze(SemanticContext *ctx, AstNode *root) {
         return err;
     }
 
-    return SEM_OK;
+    return semantic_check_functions(ctx, root);
 }

@@ -83,7 +83,25 @@ static char *expr_str(const char *s) {
     return copy;
 }
 
-//
+static bool stack_init(PrecStack *stack){
+    stack->capacity = 64;
+    stack->count = 0;
+    stack->items = (StackItem *)malloc(sizeof(StackItem) * stack->capacity);
+    return stack->items != NULL;
+}
+
+static void stack_free(PrecStack *stack){
+    if(!stack || !stack->items) return;
+    for(size_t i = 0; i<stack->count;i++){
+        if(stack->items[i].node){
+            ast_free(stack->items[i].node);
+        }
+    }
+    free(stack->items);
+    stack->items = NULL;
+    stack->count = 0;
+}
+
 AstNode *parse_expr(Parser *parser){
     
 }

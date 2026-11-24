@@ -4,7 +4,7 @@
 *
 *  Projekt: Implementace překladače imperativního jazyka IFJ26
 * Autor:
-* xlazrm00 (Maxim Lazarev)
+* xlazarm00 (Maxim Lazarev)
 
  */
 
@@ -13,96 +13,128 @@
 
 #include <stdio.h>
 #include <string.h>
+
+#define CODEGEN_BUFFER_SIZE 1024
+#define CODEGEN_TEMP_SIZE 64
+
+// Rekurzivně zpracuje výraz AST a vrátí operand IFJcode26 v bufferu.
 static bool codegen_expression(Codegen *gen, AstNode *node, char *result, size_t result_size);
-
+// Převádí literál AST na operand IFJcode26 (int, float, bool nebo string).
 static bool codegen_literal(Codegen *gen, AstNode *node, char *result, size_t result_size);
-
+// Vygeneruje unární minus pomocí SUB a dočasné proměnné.
 static bool codegen_unary(Codegen *gen, AstNode *node, char *result, size_t result_size);
-
+// Vygeneruje binární operaci; pro operátory vyžadující negaci přidá NOT.
 static bool codegen_binary(Codegen *gen, AstNode *node, char *result, size_t result_size);
+// Projde příkazy bloku AST v jejich pořadí.
 static bool codegen_block(Codegen *gen, AstNode *node);
+// Rozhodne podle typu uzlu AST, jaký generátor příkazu zavolat.
 static bool codegen_statement(Codegen *gen, AstNode *node);
-
-void codegen_init(Codegen *gen,
-                  FILE *out) // Inicializuje generátor a nastaví výstupní proud.
-{
+// Vygeneruje podmínku IF, větev then a případnou větev else.
+static bool codegen_if(Codegen *gen, AstNode *node);
+// Vygeneruje cyklus WHILE pomocí návěští a podmíněného skoku.
+static bool codegen_while(Codegen *gen, AstNode *node);
+// Zkopíruje obsah jednoho souborového proudu do druhého.
+static bool copy_stream(FILE *src, FILE *dest);
+// Projde definice funkcí a vytvoří vstupní bod programu, který zavolá main.
+static bool codegen_program(Codegen *gen, AstNode *node);
+// Inicializuje generátor a nastaví výstupní proud.
+void codegen_init(Codegen *gen, FILE *out) {
     gen->out = out;
+    gen->defs = NULL;
+    gen->code = NULL;
     gen->label_counter = 0;
     gen->temp_counter = 0;
 }
-void codegen_header(Codegen *gen) // Vygeneruje hlavičku cílového kódu IFJcode26.ы
-{
-    fprintf(gen->out, ".IFJcode26\n");
-}
-int codegen_new_label(Codegen *gen) // Vytvoří nové jedinečné návěští a vrátí jeho číslo.
-{
-    return gen->label_counter++;
-}
-void codegen_emit_label(Codegen *gen, int label) // Vygeneruje instrukci LABEL pro zadané návěští.ы
-{
-    fprintf(gen->out, "LABEL label%d\n", label);
-}
+// Vygeneruje hlavičku cílového kódu IFJcode26.
+void codegen_header(Codegen *gen) { fprintf(gen->out, ".IFJcode26\n"); }
+// Vytvoří nové jedinečné návěští a vrátí jeho číslo.
+int codegen_new_label(Codegen *gen) { return gen->label_counter++; }
+// Vygeneruje instrukci LABEL pro zadané návěští.ы
+void codegen_emit_label(Codegen *gen, int label) { fprintf(gen->out, "LABEL $label%d\n", label); }
+// Vytvoří novou dočasnou proměnnou a uloží její název do bufferu.
+int codegen_new_temp(Codegen *gen, char *buffer, size_t size) {
+    if (gen == NULL || gen->defs == NULL || buffer == NULL || size == 0)
+        return 0;
 
-int codegen_new_temp(Codegen *gen, char *buffer,
-                     size_t size) // Vytvoří novou dočasnou proměnnou a uloží
-                                  // její název do bufferu.
-{
     int result = snprintf(buffer, size, "GF@tmp%d", gen->temp_counter);
 
-    if (result < 0 || (size_t)result >= size) {
+    if (result < 0 || (size_t)result >= size)
         return 0;
-    }
+
+    if (fprintf(gen->defs, "DEFVAR %s\n", buffer) < 0)
+        return 0;
 
     gen->temp_counter++;
 
-    fprintf(gen->out, "DEFVAR %s\n", buffer);
-
     return 1;
 }
-void codegen_emit_line(Codegen *gen, const char *line) // Vypíše jeden řádek generovaného kódu.
-{
-    fprintf(gen->out, "%s\n", line);
-}
-void codegen_generate(Codegen *gen,
-                      AstNode *root) // Spustí generování cílového kódu.
-{}
+// Vypíše jeden řádek generovaného kódu.
+void codegen_emit_line(Codegen *gen, const char *line) { fprintf(gen->out, "%s\n", line); }
 
-bool codegen_declare_variable(Codegen *gen,
-                              const char *name) // Vygeneruje deklaraci globální proměnné.
-{
-    if (gen == NULL || gen->out == NULL || name == NULL)
+// Spustí generování cílového kódu.
+bool codegen_generate(Codegen *gen, AstNode *root) {
+    if (gen == NULL || gen->out == NULL || root == NULL)
         return false;
 
-    return fprintf(gen->out, "DEFVAR GF@%s\n", name) >= 0;
-}
+    FILE *final_out = gen->out;
 
-void codegen_assign_int(Codegen *gen, const char *name, int value) {
-    fprintf(gen->out, "MOVE GF@%s int@%d\n", name, value);
-}
-void codegen_assign_string(Codegen *gen, const char *name,
-                           const char *value) // Přiřadí řetězcovou hodnotu globální proměnné.
-{
-    char escaped[1024];
+    gen->defs = tmpfile();
+    gen->code = tmpfile();
 
-    if (!codegen_escape_string(value, escaped, sizeof(escaped))) {
-        return;
+    if (gen->defs == NULL || gen->code == NULL) {
+        if (gen->defs != NULL)
+            fclose(gen->defs);
+
+        if (gen->code != NULL)
+            fclose(gen->code);
+
+        gen->defs = NULL;
+        gen->code = NULL;
+        return false;
     }
 
-    fprintf(gen->out, "MOVE GF@%s string@%s\n", name, escaped);
-}
+    gen->out = gen->code;
 
-void codegen_assign_bool(Codegen *gen, const char *name,
-                         bool value) // Přiřadí logickou hodnotu globální proměnné.
-{
-    fprintf(gen->out, "MOVE GF@%s bool@%s\n", name, value ? "true" : "false");
+    bool ok;
+
+    if (root->type == NODE_PROGRAM)
+        ok = codegen_program(gen, root);
+    else
+        ok = codegen_statement(gen, root);
+
+    gen->out = final_out;
+
+    if (ok) {
+        codegen_header(gen);
+        ok = copy_stream(gen->defs, final_out);
+
+        if (ok)
+            ok = copy_stream(gen->code, final_out);
+    }
+
+    fclose(gen->defs);
+    fclose(gen->code);
+
+    gen->defs = NULL;
+    gen->code = NULL;
+
+    return ok;
 }
-void codegen_binary_op( // Vygeneruje binární operaci se dvěma operandy a
-                        // cílovou proměnnou.
-    Codegen *gen, const char *op, const char *dest, const char *left, const char *right) {
+// Vygeneruje deklaraci globální proměnné.
+bool codegen_declare_variable(Codegen *gen, const char *name) {
+    if (gen == NULL || gen->defs == NULL || name == NULL)
+        return false;
+
+    return fprintf(gen->defs, "DEFVAR GF@%s\n", name) >= 0;
+}
+// Vygeneruje binární operaci se dvěma operandy a cílovou proměnnou.
+void codegen_binary_op(Codegen *gen, const char *op, const char *dest, const char *left,
+                       const char *right) {
     fprintf(gen->out, "%s %s %s %s\n", op, dest, left, right);
 }
+// Určí, které znaky řetězce je třeba escapovat ve výstupním formátu.
 static bool needs_escape(unsigned char c) { return c <= 32 || c == '#' || c == '\\'; }
-
+// Převede speciální znaky řetězce na číselné escape sekvence.
 bool codegen_escape_string(const char *input, char *output, size_t output_size) {
     if (input == NULL || output == NULL || output_size == 0) {
         return false;
@@ -136,13 +168,13 @@ typedef struct {
     const char *instruction;
     bool negate;
 } BinOpInfo;
-
+// Tabulka mapuje operátory AST na instrukce IFJcode26 a případné negování.
 static const BinOpInfo BIN_OPS[] = {
     {OP_ADD, "ADD", false}, {OP_SUB, "SUB", false}, {OP_MUL, "MUL", false}, {OP_DIV, "DIV", false},
     {OP_EQ, "EQ", false},   {OP_NEQ, "EQ", true},   {OP_LT, "LT", false},   {OP_LTE, "GT", true},
     {OP_GT, "GT", false},   {OP_GTE, "LT", true},
 };
-
+// Vyhledá popis instrukce pro daný operátor AST.
 static const BinOpInfo *find_bin_op(AstOpType op) {
     for (size_t i = 0; i < sizeof(BIN_OPS) / sizeof(BIN_OPS[0]); i++) {
         if (BIN_OPS[i].op == op)
@@ -150,18 +182,18 @@ static const BinOpInfo *find_bin_op(AstOpType op) {
     }
     return NULL;
 }
-
+// Bezpečně zkopíruje operand/výsledek do výstupního bufferu.
 static bool write_result(char *result, size_t result_size, const char *value) {
     int n = snprintf(result, result_size, "%s", value);
     return n >= 0 && (size_t)n < result_size;
 }
-
+// Vygeneruje unární minus pomocí SUB a dočasné proměnné.
 static bool codegen_unary(Codegen *gen, AstNode *node, char *result, size_t result_size) {
     if (node->data.UnaryOp.op != OP_UNARY_MINUS)
         return false;
 
-    char operand[256];
-    char temp[64];
+    char operand[CODEGEN_BUFFER_SIZE];
+    char temp[CODEGEN_TEMP_SIZE];
 
     if (!codegen_expression(gen, node->data.UnaryOp.operand, operand, sizeof(operand)))
         return false;
@@ -173,15 +205,15 @@ static bool codegen_unary(Codegen *gen, AstNode *node, char *result, size_t resu
 
     return write_result(result, result_size, temp);
 }
-
+// Vygeneruje binární operaci; pro operátory vyžadující negaci přidá NOT.
 static bool codegen_binary(Codegen *gen, AstNode *node, char *result, size_t result_size) {
     const BinOpInfo *info = find_bin_op(node->data.BinOp.op);
     if (info == NULL)
         return false;
 
-    char left[256];
-    char right[256];
-    char temp[64];
+    char left[CODEGEN_BUFFER_SIZE];
+    char right[CODEGEN_BUFFER_SIZE];
+    char temp[CODEGEN_TEMP_SIZE];
 
     if (!codegen_expression(gen, node->data.BinOp.left, left, sizeof(left)) ||
         !codegen_expression(gen, node->data.BinOp.right, right, sizeof(right)))
@@ -197,7 +229,7 @@ static bool codegen_binary(Codegen *gen, AstNode *node, char *result, size_t res
 
     return write_result(result, result_size, temp);
 }
-
+// Rekurzivně zpracuje výraz AST a vrátí operand IFJcode26 v bufferu.
 static bool codegen_expression(Codegen *gen, AstNode *node, char *result, size_t result_size) {
     if (node == NULL)
         return false;
@@ -221,8 +253,9 @@ static bool codegen_expression(Codegen *gen, AstNode *node, char *result, size_t
         return false;
     }
 }
+// Kontroluje, zda se formátovaný výsledek vešel do bufferu.
 static bool format_result(size_t result_size, int n) { return n >= 0 && (size_t)n < result_size; }
-
+// Převádí literál AST na operand IFJcode26 (int, float, bool nebo string).
 static bool codegen_literal(Codegen *gen, AstNode *node, char *result, size_t result_size) {
     (void)gen;
 
@@ -240,7 +273,7 @@ static bool codegen_literal(Codegen *gen, AstNode *node, char *result, size_t re
                                                    node->data.Literal.int_val ? "true" : "false"));
 
     case AST_TYPE_STRING: {
-        char escaped[4096];
+        char escaped[CODEGEN_BUFFER_SIZE];
 
         if (node->data.Literal.string_val == NULL ||
             !codegen_escape_string(node->data.Literal.string_val, escaped, sizeof(escaped)))
@@ -253,6 +286,7 @@ static bool codegen_literal(Codegen *gen, AstNode *node, char *result, size_t re
         return false;
     }
 }
+// Vygeneruje deklaraci proměnné a případně její počáteční hodnotu.
 static bool codegen_var_decl(Codegen *gen, AstNode *node) {
     if (gen == NULL || node == NULL)
         return false;
@@ -269,13 +303,14 @@ static bool codegen_var_decl(Codegen *gen, AstNode *node) {
     if (expr == NULL)
         return true;
 
-    char value[256];
+    char value[CODEGEN_BUFFER_SIZE];
 
     if (!codegen_expression(gen, expr, value, sizeof(value)))
         return false;
 
     return fprintf(gen->out, "MOVE GF@%s %s\n", name, value) >= 0;
 }
+// Vygeneruje přiřazení hodnoty do již deklarované proměnné.
 static bool codegen_assign(Codegen *gen, AstNode *node) {
     if (gen == NULL || node == NULL)
         return false;
@@ -286,13 +321,14 @@ static bool codegen_assign(Codegen *gen, AstNode *node) {
     if (name == NULL || value_node == NULL)
         return false;
 
-    char value[256];
+    char value[CODEGEN_BUFFER_SIZE];
 
     if (!codegen_expression(gen, value_node, value, sizeof(value)))
         return false;
 
     return fprintf(gen->out, "MOVE GF@%s %s\n", name, value) > 0;
 }
+// Projde příkazy bloku AST v jejich pořadí.
 static bool codegen_block(Codegen *gen, AstNode *node) {
     if (gen == NULL || node == NULL || node->type != NODE_BLOCK)
         return false;
@@ -307,21 +343,148 @@ static bool codegen_block(Codegen *gen, AstNode *node) {
 
     return true;
 }
+// Rozhodne podle typu uzlu AST, jaký generátor příkazu zavolat.
 static bool codegen_statement(Codegen *gen, AstNode *node) {
     if (gen == NULL || node == NULL)
         return false;
 
     switch (node->type) {
+    case NODE_BLOCK:
+        return codegen_block(gen, node);
+
     case NODE_VAR_DECL:
         return codegen_var_decl(gen, node);
 
     case NODE_ASSIGN:
         return codegen_assign(gen, node);
 
-    case NODE_BLOCK:
-        return codegen_block(gen, node);
+    case NODE_IF:
+        return codegen_if(gen, node);
+
+    case NODE_WHILE:
+        return codegen_while(gen, node);
+
+    case NODE_RETURN:
+        return codegen_return(gen, node);
 
     default:
         return false;
     }
+}
+// Vygeneruje podmínku IF, větev then a případnou větev else.
+static bool codegen_if(Codegen *gen, AstNode *node) {
+    if (gen == NULL || gen->out == NULL || node == NULL)
+        return false;
+
+    AstNode *cond = node->data.IfStmt.cond;
+    AstNode *then_block = node->data.IfStmt.then_block;
+    AstNode *else_block = node->data.IfStmt.else_block;
+
+    if (cond == NULL || then_block == NULL)
+        return false;
+
+    char condition[CODEGEN_BUFFER_SIZE];
+
+    if (!codegen_expression(gen, cond, condition, sizeof(condition)))
+        return false;
+
+    int else_label = codegen_new_label(gen);
+
+    if (fprintf(gen->out, "JUMPIFEQ $label%d %s bool@false\n", else_label, condition) < 0)
+        return false;
+
+    if (!codegen_block(gen, then_block))
+        return false;
+
+    if (else_block == NULL) {
+        codegen_emit_label(gen, else_label);
+        return true;
+    }
+
+    int end_label = codegen_new_label(gen);
+
+    if (fprintf(gen->out, "JUMP $label%d\n", end_label) < 0)
+        return false;
+
+    codegen_emit_label(gen, else_label);
+
+    if (!codegen_block(gen, else_block))
+        return false;
+
+    codegen_emit_label(gen, end_label);
+
+    return true;
+}
+// Vygeneruje cyklus WHILE pomocí návěští a podmíněného skoku.
+static bool codegen_while(Codegen *gen, AstNode *node) {
+    if (gen == NULL || gen->out == NULL || node == NULL)
+        return false;
+
+    AstNode *cond = node->data.WhileStmt.cond;
+    AstNode *body = node->data.WhileStmt.body;
+
+    if (cond == NULL || body == NULL)
+        return false;
+
+    char condition[CODEGEN_BUFFER_SIZE];
+    int start_label = codegen_new_label(gen);
+    int end_label = codegen_new_label(gen);
+
+    codegen_emit_label(gen, start_label);
+
+    if (!codegen_expression(gen, cond, condition, sizeof(condition)))
+        return false;
+
+    if (fprintf(gen->out, "JUMPIFEQ $label%d %s bool@false\n", end_label, condition) < 0)
+        return false;
+
+    if (!codegen_block(gen, body))
+        return false;
+
+    if (fprintf(gen->out, "JUMP $label%d\n", start_label) < 0)
+        return false;
+
+    codegen_emit_label(gen, end_label);
+
+    return true;
+}
+// Zkopíruje obsah jednoho souborového proudu do druhého.
+static bool copy_stream(FILE *src, FILE *dest) {
+    if (src == NULL || dest == NULL)
+        return false;
+
+    rewind(src);
+
+    char buffer[4096];
+    size_t bytes_read;
+
+    while ((bytes_read = fread(buffer, 1, sizeof(buffer), src)) > 0) {
+        if (fwrite(buffer, 1, bytes_read, dest) != bytes_read)
+            return false;
+    }
+
+    return !ferror(src);
+}
+// Projde definice funkcí a vytvoří vstupní bod programu, který zavolá main.
+static bool codegen_program(Codegen *gen, AstNode *node) {
+    if (gen == NULL || gen->out == NULL || node == NULL || node->type != NODE_PROGRAM)
+        return false;
+
+    if (fprintf(gen->out, "JUMP $$main\n") < 0)
+        return false;
+
+    for (int i = 0; i < node->data.Program.func_count; i++) {
+        AstNode *func = node->data.Program.functions[i];
+
+        if (func == NULL || func->type != NODE_FUNC_DEF)
+            return false;
+
+        if (!codegen_func_def(gen, func))
+            return false;
+    }
+
+    return fprintf(gen->out, "LABEL $$main\n"
+                             "CREATEFRAME\n"
+                             "CALL $func$main\n"
+                             "EXIT int@0\n") >= 0;
 }

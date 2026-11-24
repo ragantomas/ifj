@@ -52,7 +52,9 @@ typedef enum {
     OP_LTE,        // <=
     OP_GT,         // >
     OP_GTE,        // >=
-    OP_UNARY_MINUS // unarni
+    OP_UNARY_MINUS, // unarni
+    OP_OR, // ||
+    OP_AND // &&
 } AstOpType;
 
 typedef struct AstNode AstNode;

@@ -26,11 +26,15 @@ typedef enum {
     ERR_INTERNAL = 99   // Interná chyba prekládača
 } SemanticError;
 
+typedef enum { FUNC_UNCHECKED, FUNC_CHECKING, FUNC_CHECKED } FuncState;
+
 // Kontext sémantického analyzátora
 typedef struct {
     Symtable *symtable;
     ScopeStack *stack;
     DataType current_return_type;
+    AstNode *program;
+    FuncState *func_states;
     bool has_main;            // Či sa v programe nachádza funkcia @main
     bool has_explicit_return; // Či ma funkcia v hlavičke zapísaný návratovy typ
     bool has_return;          // Či sa v tele funkcie nachádza return

@@ -23,6 +23,8 @@ SemanticError semantic_init(SemanticContext *ctx) {
     ctx->has_main = false;
     ctx->has_explicit_return = false;
     ctx->has_return = false;
+    ctx->program = NULL;
+    ctx->func_states = NULL;
 
     ctx->symtable = (Symtable *)malloc(sizeof(Symtable));
 
@@ -75,6 +77,13 @@ void semantic_free(SemanticContext *ctx) {
         free(ctx->stack);
         ctx->stack = NULL;
     }
+
+    if (ctx->func_states != NULL) {
+        free(ctx->func_states);
+        ctx->func_states = NULL;
+    }
+
+    ctx->program = NULL;
 }
 
 // Registrácia vstavaných funkcií
@@ -468,6 +477,25 @@ static SemanticError semantic_reg_func(SemanticContext *ctx, AstNode *program) {
     return SEM_OK;
 }
 
+static int semantic_find_func_index(AstNode *program, const char *name) {
+    if (program == NULL || program->type != NODE_PROGRAM || name == NULL) {
+        return -1;
+    }
+
+    for (int i = 0; i < program->data.Program.func_count; i++) {
+        AstNode *func = program->data.Program.functions[i];
+
+        if (func != NULL && func->type == NODE_FUNC_DEF && func->data.FuncDef.name != NULL &&
+            strcmp(func->data.FuncDef.name, name) == 0) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+static SemanticError semantic_check_func(SemanticContext *ctx, int func_index);
+
 static SemanticError semantic_check_expr(SemanticContext *ctx, AstNode *expr, DataType *result) {
     if (ctx == NULL || expr == NULL || result == NULL) {
         return ERR_INTERNAL;
@@ -549,6 +577,24 @@ static SemanticError semantic_check_expr(SemanticContext *ctx, AstNode *expr, Da
 
             if (!semantic_typecheck(item->parameter_types[i], arg_type)) {
                 return SEM_ERR_ARG;
+            }
+        }
+
+        if (item->data_type == TYPE_UNKNOWN) {
+            int target_idx = semantic_find_func_index(ctx->program, expr->data.FuncCall.func_name);
+
+            if (target_idx == -1) {
+                return ERR_INTERNAL;
+            }
+
+            SemanticError err = semantic_check_func(ctx, target_idx);
+
+            if (err != SEM_OK) {
+                return err;
+            }
+
+            if (item->data_type == TYPE_UNKNOWN) {
+                return SEM_ERR_TYPE;
             }
         }
 
@@ -821,7 +867,7 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt, Da
     }
 }
 
-static SemanticError semantic_check_func(SemanticContext *ctx, AstNode *func) {
+static SemanticError semantic_check_func_body(SemanticContext *ctx, AstNode *func) {
     if (ctx == NULL || func == NULL || func->type != NODE_FUNC_DEF) {
         return ERR_INTERNAL;
     }
@@ -893,13 +939,75 @@ static SemanticError semantic_check_func(SemanticContext *ctx, AstNode *func) {
     return SEM_OK;
 }
 
+static SemanticError semantic_check_func(SemanticContext *ctx, int func_index) {
+    if (ctx == NULL || ctx->program == NULL || ctx->func_states == NULL ||
+        (func_index < 0 || func_index >= ctx->program->data.Program.func_count)) {
+        return ERR_INTERNAL;
+    }
+
+    if (ctx->func_states[func_index] == FUNC_CHECKED) {
+        return SEM_OK;
+    }
+
+    if (ctx->func_states[func_index] == FUNC_CHECKING) {
+        return SEM_ERR_TYPE;
+    }
+
+    ctx->func_states[func_index] = FUNC_CHECKING;
+
+    ScopeStack *saved_stack = ctx->stack;
+    DataType saved_ret_type = ctx->current_return_type;
+    bool saved_exp_ret = ctx->has_explicit_return;
+    bool saved_has_ret = ctx->has_return;
+
+    ScopeStack local_stack;
+    scopestack_init(&local_stack);
+    ctx->stack = &local_stack;
+
+    SemanticError err =
+        semantic_check_func_body(ctx, ctx->program->data.Program.functions[func_index]);
+
+    scopestack_free(&local_stack);
+    ctx->stack = saved_stack;
+    ctx->current_return_type = saved_ret_type;
+    ctx->has_explicit_return = saved_exp_ret;
+    ctx->has_return = saved_has_ret;
+
+    if (err != SEM_OK) {
+        return err;
+    } else {
+        ctx->func_states[func_index] = FUNC_CHECKED;
+        return SEM_OK;
+    }
+}
+
 static SemanticError semantic_check_functions(SemanticContext *ctx, AstNode *program) {
     if (ctx == NULL || program == NULL || program->type != NODE_PROGRAM) {
         return ERR_INTERNAL;
     }
 
+    ctx->program = program;
+
+    if (ctx->func_states != NULL) {
+        free(ctx->func_states);
+        ctx->func_states = NULL;
+    }
+
+    if (program->data.Program.func_count > 0) {
+        ctx->func_states =
+            (FuncState *)malloc(program->data.Program.func_count * sizeof(FuncState));
+
+        if (ctx->func_states == NULL) {
+            return ERR_INTERNAL;
+        }
+
+        for (int i = 0; i < program->data.Program.func_count; i++) {
+            ctx->func_states[i] = FUNC_UNCHECKED;
+        }
+    }
+
     for (int i = 0; i < program->data.Program.func_count; i++) {
-        SemanticError err = semantic_check_func(ctx, program->data.Program.functions[i]);
+        SemanticError err = semantic_check_func(ctx, i);
 
         if (err != SEM_OK) {
             return err;

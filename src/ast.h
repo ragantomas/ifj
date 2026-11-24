@@ -54,7 +54,8 @@ typedef enum {
     OP_GTE,        // >=
     OP_UNARY_MINUS, // unarni
     OP_OR, // ||
-    OP_AND // &&
+    OP_AND, // &&
+    OP_NOT // !
 } AstOpType;
 
 typedef struct AstNode AstNode;
@@ -154,6 +155,7 @@ struct AstNode {
             long long int_val;
             double double_val;
             char *string_val;
+            bool bool_val;
         } Literal;
 
         // NODE_VAR_REF

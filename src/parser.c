@@ -25,6 +25,11 @@ static AstNode *parse_while_stmt(Parser *p);
 static AstNode *parse_return_stmt(Parser *p);
 static AstDataType parse_type(Parser *p);
 
+// pomocná funkce
+static char *str_duplicate(const char *s){
+
+}
+
 // pomocná funkce na volání erroru
 void parser_error(Parser *parser,int err_code, const char *msg){
     if(!parser) return;
@@ -219,7 +224,7 @@ static AstNode *parse_func_def(Parser *parser){
     }
     func->data.FuncDef.is_main = is_main;
     func->data.FuncDef.return_type = AST_TYPE_UNKNOWN;
-    // func->data.FuncDef.name = str_duplicate(parser->current.attr.str_val);
+    func->data.FuncDef.name = str_duplicate(parser->current.attr.str_val);
     if(!func->data.FuncDef.name){
         ast_free_node(func);
         parser_error(parser,99,"Nedostatek místa pro jméno funkce");
@@ -306,4 +311,40 @@ static AstNode *parse_func_def(Parser *parser){
         // konec radku check
     }
     return func;
+}
+
+// <params> :: <param> <params_c>
+// <params_c> :: , <param> <params_c>
+// <param> :: id: <type>
+static AstNode *parse_param(Parser *parser){
+    if(!parser_check(parser,TOKEN_IDENTIFIER)){
+        parser_error(parser,2,"Očekáván název parametru");
+        return NULL;
+    }
+
+    AstNode *param = ast_create_node(NODE_PARAM,parser->current.line);
+    if(!param){
+        parser_error(parser,2,"Nedostatek paměti pro NODE_PARAM");
+        return NULL;
+    }
+    param->data.Param.name = str_duplicate(parser->current.attr.str_val);
+    if(!param->data.Param.name){
+        ast_free(param);
+        parser_error(parser,99,"Nedostatek paměti pro název parametru");
+        return NULL;
+    }
+    parser_advance(parser);
+    // ":"
+    if(!parser_expect(parser,TOKEN_COLON,"Očekáváná : po identifikátoru")){
+        ast_free(param);
+        return NULL;
+    }
+
+    param->data.Param.type = parse_type(parser);
+    if(parser->error_code != 0){
+        ast_free(param);
+        return NULL;
+    }
+
+    return param;
 }

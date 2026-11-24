@@ -32,4 +32,18 @@ int parser_funguj(Parser *parser, AstNode **ast);
 // posune parser k dalšímu tokenu
 bool parser_advance(Parser *parser);
 
+// ukazatel na nasledujicí token bez posunití pozice
+const Token *parser_peek(Parser *parser);
+
+// zaznamená chybu a vypíše chybové hlášení
+void parser_error(Parser *parser, int err_code, const char *msg);
+
+// přeskočí všechny po sobě jdoucí NEWLINES
+void parser_skip(Parser *parser);
+
+// kontroluje či TOKEN se rovná očekávanému typu
+bool parser_check(const Parser *parser, TokenType expected_type);
+
+// kontroluje TOKEN a posouvá dál
+bool parser_expect(Parser *parser, TokenType expected_type, const char *err_msg);
 #endif // PARSER_H

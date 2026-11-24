@@ -255,7 +255,7 @@ static AstNode *parse_func_def(Parser *parser){
     func->data.FuncDef.return_type = AST_TYPE_UNKNOWN;
     func->data.FuncDef.name = str_duplicate(parser->current.attr.str_val);
     if(!func->data.FuncDef.name){
-        ast_free_node(func);
+        ast_free(func);
         parser_error(parser,99,"Nedostatek mista pro jmeno funkce");
         return NULL;
     }
@@ -401,7 +401,7 @@ static AstNode *parse_block(Parser *parser){
     // je tam něco?
     if (parser_check(parser, TOKEN_DEDENT) || parser_check(parser, TOKEN_EOF)) {
         parser_error(parser, 2, "Odsazeny blok nesmi byt prazdny");
-        ast_free_node(block);
+        ast_free(block);
         return NULL;
     }
 
@@ -541,7 +541,7 @@ static AstNode *parse_assign(Parser *parser){
         free(id_name);
         if(!call) return NULL;
         if (!expect_endof_stmt(parser, "Ocekavan konec radku za volanim funkce")) {
-            ast_free_node(call);
+            ast_free(call);
             return NULL;
         }
         return call;
@@ -558,7 +558,7 @@ static AstNode *parse_assign(Parser *parser){
 static AstNode *parse_func_call(Parser *parser, const char *func_name, int line){
     if(!parser_expect(parser, TOKEN_LPAREN, "Ocekavame '(' pri volani funkce")) return NULL;
 
-    AstNode *call = ast_create_node(NODE_FUNC_CALL,parser->current.line);
+    AstNode *call = ast_create_node(NODE_FUNC_CALL,line);
     if(!call){
         parser_error(parser,99,"Nedostatek pameti pro NODE_FUNC_CALL");
         return NULL;
@@ -714,7 +714,7 @@ static AstNode *parse_return_stmt(Parser *parser){
     }
     // NEWLINE
     if (!expect_endof_stmt(parser, "Ocekavan konec radku za prikazem 'return'")) {
-        ast_free_node(ret);
+        ast_free(ret);
         return NULL;
     }
     return ret;

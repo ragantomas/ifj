@@ -102,6 +102,133 @@ static void stack_free(PrecStack *stack){
     stack->count = 0;
 }
 
+static bool stack_push(PrecStack *stack, StackItem item){
+    if(stack->count >= stack->capacity){
+        size_t new_capacity = stack->capacity * 2;
+        StackItem *new_items = (StackItem *)realloc(stack->items,sizeof(StackItem) * new_capacity);
+        if(!new_items) return false;
+        stack->items = new_items;
+        stack->capacity = new_capacity;
+    }
+    stack->items[stack->count++] = item;
+    return true;
+}
+
+static bool stack_insert_handle(PrecStack *stack){
+    size_t term_idx = stack->count;
+    for (size_t i = stack->count; i > 0;i--){
+        if(stack->items[i-1].kind == ITEM_TERMINAL){
+            term_idx = i - 1;
+            break;
+        }
+    }
+
+    if(term_idx == stack->count) return false;
+
+    if(stack->count >= stack->capacity){
+        size_t new_capacity = stack->capacity * 2;
+        StackItem *new_items = (StackItem *)realloc(stack->items,sizeof(StackItem) * new_capacity);
+        if(!new_items) return false;
+        stack->items = new_items;
+        stack->capacity = new_capacity;
+    }
+
+    size_t insert_pos = term_idx + 1;
+    for (size_t i = stack->count; i > insert_pos;i--){
+        stack->items[i] = stack->items[i-1];
+    }
+    memset(&stack->items[insert_pos], 0, sizeof(StackItem));
+    stack->items[insert_pos].kind = ITEM_HANDLE_START;
+    stack->count++;
+    return true;
+}
+
+// vrátí nejvyšší terminál na zásobníku
+static const StackItem *stack_top_terminal(const PrecStack *stack){
+    for(size_t i = stack->count; i > 0; i--){
+        if(stack->items[i-1].kind == ITEM_TERMINAL){
+            return &stack->items[i-1];
+        }
+    }
+    return NULL;
+}
+
+static bool stack_top_is_nonterm(const PrecStack *stack) {
+    return stack->count > 0 && stack->items[stack->count - 1].kind == ITEM_NONTERM;
+}
+
+static PrecSymbol token_to_prec_symbol(const Parser *parser,bool prev_was_expr, int paren_depth){
+    switch(parser->current.type){
+        // * /
+        case TOKEN_MUL:
+        case TOKEN_DIV:
+            return P_MUL_DIV;
+        // + -
+        case TOKEN_PLUS:
+            return P_ADD_SUB;
+        case TOKEN_MINUS:
+            return prev_was_expr ? P_ADD_SUB : P_UNARY;
+        // !
+        case TOKEN_NOT:
+            return P_UNARY;
+        // < <= > >=
+        case TOKEN_LT:
+        case TOKEN_LTE:
+        case TOKEN_GT:
+        case TOKEN_GTE:
+            return P_REL;
+        // == !=
+        case TOKEN_EQ:
+        case TOKEN_NEQ:
+            return P_EQ_NEQ;
+        // &&
+        case TOKEN_AND:
+            return P_AND;
+        // ||
+        case TOKEN_OR:
+            return P_OR;
+        // (
+        case TOKEN_LPAREN:
+            return P_LPAREN;
+
+        // )
+        case TOKEN_RPAREN:
+            return (paren_depth > 0)? P_RPAREN : P_DOLLAR;
+        // ,
+        case TOKEN_COMMA:
+            return (paren_depth > 0)? P_COMMA : P_DOLLAR;
+        // literaly ID
+        case TOKEN_IDENTIFIER:
+        case TOKEN_INT_LITERAL:
+        case TOKEN_DOUBLE_LITERAL:
+        case TOKEN_STRING_LITERAL:
+        case TOKEN_KW_TRUE:
+        case TOKEN_KW_FALSE:
+            return P_ID_LIT;
+
+        default: // jiný token - ukončuje výraz
+            return P_DOLLAR;
+    }
+}
+
+static AstOpType token_to_binop(TokenType type){
+    switch(type){
+        case TOKEN_PLUS: return OP_ADD;
+        case TOKEN_MINUS: return OP_SUB;
+        case TOKEN_MUL: return OP_MUL;
+        case TOKEN_DIV: return OP_DIV;
+        case TOKEN_LT: return OP_LT;
+        case TOKEN_LTE: return OP_LTE;
+        case TOKEN_GT: return OP_GT;
+        case TOKEN_GTE: return OP_GTE;
+        case TOKEN_EQ: return OP_EQ;
+        case TOKEN_NEQ: return OP_NEQ;
+        case TOKEN_AND: return OP_AND;
+        case TOKEN_OR: return OP_OR;
+        default : return OP_ADD;
+    }
+}
+
 AstNode *parse_expr(Parser *parser){
     
 }

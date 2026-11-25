@@ -10,8 +10,8 @@
 #ifndef EXPR_H
 #define EXPR_H
 
-#include "parser.h"
 #include "ast.h"
+#include "parser.h"
 
 AstNode *parse_expr(Parser *parser);
 

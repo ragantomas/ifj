@@ -15,6 +15,12 @@
 #include <stddef.h>
 #include <stdio.h>
 
+typedef struct {
+    char **names;
+    size_t count;
+    size_t capacity;
+} CodegenDecls;
+
 typedef struct // Struktura uchovávající stav generátoru IFJcode26.
 {
     FILE *out;
@@ -22,6 +28,8 @@ typedef struct // Struktura uchovávající stav generátoru IFJcode26.
     FILE *code;
     int label_counter;
     int temp_counter;
+    bool in_function;
+    CodegenDecls declarations;
 } Codegen;
 
 void codegen_init(Codegen *gen,

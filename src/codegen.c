@@ -12,6 +12,7 @@
 #include "ast.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define CODEGEN_BUFFER_SIZE 1024
@@ -40,20 +41,30 @@ static bool codegen_program(Codegen *gen, AstNode *node);
 // Vygeneruje definici funkce v cílovém kódu IFJcode26.
 static bool codegen_func_def(Codegen *gen, AstNode *node);
 // Vygeneruje předání a inicializaci parametrů funkce.
-static bool codegen_param(Codegen *gen, AstNode *node);
+static bool codegen_param(Codegen *gen, AstNode *node, int index);
 // Vygeneruje instrukce pro návrat z funkce a případnou návratovou hodnotu.
 static bool codegen_return(Codegen *gen, AstNode *node);
 // Vygeneruje volání funkce a uloží její návratovou hodnotu do bufferu.
 static bool codegen_func_call(Codegen *gen, AstNode *node, char *result, size_t result_size);
-// Inicializuje generátor a nastaví výstupní proud.
+static void decls_free(CodegenDecls *decls);
+static bool decls_register(CodegenDecls *decls, const char *name, bool *is_new);
+static const char *frame_prefix(const Codegen *gen);
 // Inicializuje generátor a nastaví výstupní proud.
 void codegen_init(Codegen *gen, FILE *out) {
+    if (gen == NULL)
+        return;
     gen->out = out;
     gen->defs = NULL;
     gen->code = NULL;
     gen->label_counter = 0;
     gen->temp_counter = 0;
+    gen->in_function = false;
+    gen->declarations.names = NULL;
+    gen->declarations.count = 0;
+    gen->declarations.capacity = 0;
 }
+
+static bool format_ok(size_t size, int n) { return n >= 0 && (size_t)n < size; }
 // Vygeneruje hlavičku cílového kódu IFJcode26.
 void codegen_header(Codegen *gen) { fprintf(gen->out, ".IFJcode26\n"); }
 // Vytvoří nové jedinečné návěští a vrátí jeho číslo.
@@ -65,16 +76,15 @@ int codegen_new_temp(Codegen *gen, char *buffer, size_t size) {
     if (gen == NULL || gen->defs == NULL || buffer == NULL || size == 0)
         return 0;
 
-    int result = snprintf(buffer, size, "GF@tmp%d", gen->temp_counter);
+    int n = snprintf(buffer, size, "%s$tmp%d", frame_prefix(gen), gen->temp_counter);
 
-    if (result < 0 || (size_t)result >= size)
+    if (!format_ok(size, n))
         return 0;
 
     if (fprintf(gen->defs, "DEFVAR %s\n", buffer) < 0)
         return 0;
 
     gen->temp_counter++;
-
     return 1;
 }
 // Vypíše jeden řádek generovaného kódu.
@@ -93,7 +103,6 @@ bool codegen_generate(Codegen *gen, AstNode *root) {
     if (gen->defs == NULL || gen->code == NULL) {
         if (gen->defs != NULL)
             fclose(gen->defs);
-
         if (gen->code != NULL)
             fclose(gen->code);
 
@@ -103,30 +112,23 @@ bool codegen_generate(Codegen *gen, AstNode *root) {
     }
 
     gen->out = gen->code;
+    gen->in_function = false;
 
-    bool ok;
-
-    if (root->type == NODE_PROGRAM)
-        ok = codegen_program(gen, root);
-    else
-        ok = codegen_statement(gen, root);
+    bool ok = codegen_program(gen, root);
 
     gen->out = final_out;
 
     if (ok) {
         codegen_header(gen);
-        ok = copy_stream(gen->defs, final_out);
-
-        if (ok)
-            ok = copy_stream(gen->code, final_out);
+        ok = copy_stream(gen->defs, final_out) && copy_stream(gen->code, final_out);
     }
 
     fclose(gen->defs);
     fclose(gen->code);
-
     gen->defs = NULL;
     gen->code = NULL;
 
+    decls_free(&gen->declarations);
     return ok;
 }
 // Vygeneruje deklaraci globální proměnné.
@@ -134,7 +136,15 @@ bool codegen_declare_variable(Codegen *gen, const char *name) {
     if (gen == NULL || gen->defs == NULL || name == NULL)
         return false;
 
-    return fprintf(gen->defs, "DEFVAR GF@%s\n", name) >= 0;
+    bool is_new = false;
+
+    if (!decls_register(&gen->declarations, name, &is_new))
+        return false;
+
+    if (!is_new)
+        return true;
+
+    return fprintf(gen->defs, "DEFVAR %s%s\n", frame_prefix(gen), name) >= 0;
 }
 // Vygeneruje binární operaci se dvěma operandy a cílovou proměnnou.
 void codegen_binary_op(Codegen *gen, const char *op, const char *dest, const char *left,
@@ -240,23 +250,27 @@ static bool codegen_binary(Codegen *gen, AstNode *node, char *result, size_t res
 }
 // Rekurzivně zpracuje výraz AST a vrátí operand IFJcode26 v bufferu.
 static bool codegen_expression(Codegen *gen, AstNode *node, char *result, size_t result_size) {
-    if (node == NULL)
+    if (gen == NULL || node == NULL || result == NULL || result_size == 0)
         return false;
 
     switch (node->type) {
     case NODE_LITERAL:
         return codegen_literal(gen, node, result, result_size);
 
-    case NODE_VAR_REF: {
-        int n = snprintf(result, result_size, "GF@%s", node->data.VarRef.name);
-        return n >= 0 && (size_t)n < result_size;
-    }
+    case NODE_VAR_REF:
+        if (node->data.VarRef.name == NULL)
+            return false;
+        return format_ok(result_size, snprintf(result, result_size, "%s%s", frame_prefix(gen),
+                                               node->data.VarRef.name));
 
     case NODE_UNARY_OP:
         return codegen_unary(gen, node, result, result_size);
 
     case NODE_BIN_OP:
         return codegen_binary(gen, node, result, result_size);
+
+    case NODE_FUNC_CALL:
+        return codegen_func_call(gen, node, result, result_size);
 
     default:
         return false;
@@ -317,7 +331,7 @@ static bool codegen_var_decl(Codegen *gen, AstNode *node) {
     if (!codegen_expression(gen, expr, value, sizeof(value)))
         return false;
 
-    return fprintf(gen->out, "MOVE GF@%s %s\n", name, value) >= 0;
+    return fprintf(gen->out, "MOVE %s%s %s\n", frame_prefix(gen), name, value) >= 0;
 }
 // Vygeneruje přiřazení hodnoty do již deklarované proměnné.
 static bool codegen_assign(Codegen *gen, AstNode *node) {
@@ -335,7 +349,7 @@ static bool codegen_assign(Codegen *gen, AstNode *node) {
     if (!codegen_expression(gen, value_node, value, sizeof(value)))
         return false;
 
-    return fprintf(gen->out, "MOVE GF@%s %s\n", name, value) > 0;
+    return fprintf(gen->out, "MOVE %s%s %s\n", frame_prefix(gen), name, value) >= 0;
 }
 // Projde příkazy bloku AST v jejich pořadí.
 static bool codegen_block(Codegen *gen, AstNode *node) {
@@ -375,6 +389,10 @@ static bool codegen_statement(Codegen *gen, AstNode *node) {
 
     case NODE_RETURN:
         return codegen_return(gen, node);
+    case NODE_FUNC_CALL: {
+        char discard[CODEGEN_BUFFER_SIZE];
+        return codegen_func_call(gen, node, discard, sizeof(discard));
+    }
 
     default:
         return false;
@@ -464,7 +482,7 @@ static bool copy_stream(FILE *src, FILE *dest) {
 
     rewind(src);
 
-    char buffer[4096];
+    char buffer[CODEGEN_BUFFER_SIZE];
     size_t bytes_read;
 
     while ((bytes_read = fread(buffer, 1, sizeof(buffer), src)) > 0) {
@@ -492,34 +510,186 @@ static bool codegen_program(Codegen *gen, AstNode *node) {
             return false;
     }
 
-    return fprintf(gen->out, "LABEL $$main\n"
+    return fprintf(gen->out, "\nLABEL $$main\n"
                              "CREATEFRAME\n"
                              "CALL $func$main\n"
                              "EXIT int@0\n") >= 0;
 }
 
-static bool codegen_func_def(Codegen *gen, AstNode *node) {
-    (void)gen;
-    (void)node;
-    return false;
+static bool codegen_param(Codegen *gen, AstNode *node, int index) {
+    if (gen == NULL || gen->out == NULL || node == NULL || node->type != NODE_PARAM ||
+        node->data.Param.name == NULL)
+        return false;
+
+    if (!codegen_declare_variable(gen, node->data.Param.name))
+        return false;
+
+    return fprintf(gen->out, "MOVE LF@%s LF@%%%d\n", node->data.Param.name, index + 1) >= 0;
 }
 
-static bool codegen_param(Codegen *gen, AstNode *node) {
-    (void)gen;
-    (void)node;
-    return false;
+static bool codegen_func_def(Codegen *gen, AstNode *node) {
+    if (gen == NULL || gen->out == NULL || node == NULL || node->type != NODE_FUNC_DEF ||
+        node->data.FuncDef.name == NULL || node->data.FuncDef.body == NULL)
+        return false;
+
+    FILE *saved_out = gen->out;
+    FILE *saved_defs = gen->defs;
+    FILE *saved_code = gen->code;
+    bool saved_in = gen->in_function;
+    CodegenDecls saved_decls = gen->declarations;
+
+    gen->declarations.names = NULL;
+    gen->declarations.count = 0;
+    gen->declarations.capacity = 0;
+
+    FILE *fdefs = tmpfile();
+    FILE *fcode = tmpfile();
+    bool ok = (fdefs != NULL && fcode != NULL);
+
+    if (ok) {
+        gen->defs = fdefs;
+        gen->code = fcode;
+        gen->out = fcode;
+        gen->in_function = true;
+
+        ok = fprintf(fdefs, "DEFVAR LF@%%retval\n") >= 0 &&
+             fprintf(fcode, "MOVE LF@%%retval nil@nil\n") >= 0;
+
+        for (int i = 0; ok && i < node->data.FuncDef.param_count; i++)
+            ok = codegen_param(gen, node->data.FuncDef.params[i], i);
+
+        if (ok)
+            ok = codegen_block(gen, node->data.FuncDef.body);
+
+        if (ok)
+            ok = fprintf(fcode, "POPFRAME\nRETURN\n") >= 0;
+    }
+
+    decls_free(&gen->declarations);
+    gen->declarations = saved_decls;
+    gen->out = saved_out;
+    gen->defs = saved_defs;
+    gen->code = saved_code;
+    gen->in_function = saved_in;
+
+    if (ok) {
+        ok = fprintf(gen->out, "\nLABEL $func$%s\nPUSHFRAME\n", node->data.FuncDef.name) >= 0 &&
+             copy_stream(fdefs, gen->out) && copy_stream(fcode, gen->out);
+    }
+
+    if (fdefs != NULL)
+        fclose(fdefs);
+    if (fcode != NULL)
+        fclose(fcode);
+
+    return ok;
 }
 
 static bool codegen_return(Codegen *gen, AstNode *node) {
-    (void)gen;
-    (void)node;
-    return false;
+    if (gen == NULL || gen->out == NULL || node == NULL || node->type != NODE_RETURN ||
+        !gen->in_function)
+        return false;
+
+    AstNode *expr = node->data.ReturnStmt.expr;
+
+    if (expr != NULL) {
+        char value[CODEGEN_BUFFER_SIZE];
+
+        if (!codegen_expression(gen, expr, value, sizeof(value)))
+            return false;
+
+        if (fprintf(gen->out, "MOVE LF@%%retval %s\n", value) < 0)
+            return false;
+    }
+
+    return fprintf(gen->out, "POPFRAME\nRETURN\n") >= 0;
 }
 
 static bool codegen_func_call(Codegen *gen, AstNode *node, char *result, size_t result_size) {
-    (void)gen;
-    (void)node;
-    (void)result;
-    (void)result_size;
-    return false;
+    if (gen == NULL || gen->out == NULL || node == NULL || node->type != NODE_FUNC_CALL ||
+        result == NULL || result_size == 0 || node->data.FuncCall.func_name == NULL)
+        return false;
+
+    int argc = node->data.FuncCall.arg_count;
+    char (*args)[CODEGEN_BUFFER_SIZE] = NULL;
+    bool ok = true;
+
+    if (argc > 0) {
+        args = malloc((size_t)argc * sizeof(*args));
+
+        if (args == NULL)
+            return false;
+    }
+
+    for (int i = 0; ok && i < argc; i++)
+        ok = codegen_expression(gen, node->data.FuncCall.args[i], args[i], CODEGEN_BUFFER_SIZE);
+
+    if (ok)
+        ok = fprintf(gen->out, "CREATEFRAME\n") >= 0;
+
+    for (int i = 0; ok && i < argc; i++) {
+        ok = fprintf(gen->out, "DEFVAR TF@%%%d\n", i + 1) >= 0 &&
+             fprintf(gen->out, "MOVE TF@%%%d %s\n", i + 1, args[i]) >= 0;
+    }
+
+    free(args);
+
+    if (!ok)
+        return false;
+
+    if (fprintf(gen->out, "CALL $func$%s\n", node->data.FuncCall.func_name) < 0)
+        return false;
+
+    char temp[CODEGEN_TEMP_SIZE];
+
+    if (!codegen_new_temp(gen, temp, sizeof(temp)))
+        return false;
+
+    if (fprintf(gen->out, "MOVE %s TF@%%retval\n", temp) < 0)
+        return false;
+
+    return write_result(result, result_size, temp);
 }
+static void decls_free(CodegenDecls *decls) {
+    if (decls == NULL)
+        return;
+
+    for (size_t i = 0; i < decls->count; i++)
+        free(decls->names[i]);
+
+    free(decls->names);
+    decls->names = NULL;
+    decls->count = 0;
+    decls->capacity = 0;
+}
+static bool decls_register(CodegenDecls *decls, const char *name, bool *is_new) {
+    for (size_t i = 0; i < decls->count; i++) {
+        if (strcmp(decls->names[i], name) == 0) {
+            *is_new = false;
+            return true;
+        }
+    }
+
+    if (decls->count == decls->capacity) {
+        size_t new_capacity = decls->capacity == 0 ? 8 : decls->capacity * 2;
+        char **new_names = realloc(decls->names, new_capacity * sizeof(char *));
+
+        if (new_names == NULL)
+            return false;
+
+        decls->names = new_names;
+        decls->capacity = new_capacity;
+    }
+
+    size_t len = strlen(name) + 1;
+    char *copy = malloc(len);
+
+    if (copy == NULL)
+        return false;
+
+    memcpy(copy, name, len);
+    decls->names[decls->count++] = copy;
+    *is_new = true;
+    return true;
+}
+static const char *frame_prefix(const Codegen *gen) { return gen->in_function ? "LF@" : "GF@"; }

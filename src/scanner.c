@@ -175,6 +175,7 @@ static TokenType get_keyword_type(const char *s) {
 static bool handle_indentation(Token *tok) {
     int spaces = 0;
     bool after_comment = false;
+    bool has_tab = false;
     while (1) {
         int c;
 
@@ -183,7 +184,8 @@ static bool handle_indentation(Token *tok) {
                 if (!after_comment)
                     spaces++;
             } else if (c == '\t') {
-                error_lex("Tabulator na zacatku radku neni povolen");
+                if (!after_comment)
+                    has_tab = true;
             } else {
                 break;
             }
@@ -216,6 +218,7 @@ static bool handle_indentation(Token *tok) {
             current_line++;
             spaces = 0;
             after_comment = false;
+            has_tab = false;
             continue; // prazdne radky nemeni uroven odsazeni
         }
 
@@ -230,6 +233,7 @@ static bool handle_indentation(Token *tok) {
                     current_line++;
                     spaces = 0;
                     after_comment = false;
+                    has_tab = false;
                 }
                 continue;
             } else if (c2 == '*') {
@@ -274,7 +278,10 @@ static bool handle_indentation(Token *tok) {
             }
         }
 
-        // Prvni platny znak kodu na radku
+        // Prvni platny znak
+        if (has_tab) {
+            error_lex("Tabulator na zacatku radku neni povolen");
+        }
         unread_char(c);
         need_indent_check = false;
 

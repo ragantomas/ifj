@@ -429,19 +429,23 @@ Token get_next_token(void) {
                 }
 
                 // Pokud viceradkovy komentar skoncil, musi nasledovat konec radku
-                if (had_nl && paren_depth == 0) {
+                if (had_nl) {
                     while ((c = read_char()) != EOF && c != '\n') {
                         if (c != ' ' && c != '\t' && c != '\r') {
                             error_lex("Za viceradkovym blokovym komentarem nesmi byt na stejnem "
                                       "radku dalsi tokeny");
                         }
                     }
+
                     if (c == '\n')
                         current_line++;
-                    need_indent_check = true;
-                    tok.type = TOKEN_NEWLINE;
-                    tok.line = current_line - 1;
-                    return tok;
+
+                    if (paren_depth == 0) {
+                        need_indent_check = true;
+                        tok.type = TOKEN_NEWLINE;
+                        tok.line = current_line - 1;
+                        return tok;
+                    }
                 }
                 continue;
             } else {

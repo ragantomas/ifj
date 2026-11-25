@@ -65,7 +65,13 @@ int main(void) {
     }
 
     codegen_init(&codegen, stdout);
-    codegen_generate(&codegen, ast);
+
+    if (!codegen_generate(&codegen, ast)) {
+        semantic_free(&sem_ctx);
+        ast_free(ast);
+        fprintf(stderr, "Interna chyba (%d)\n", ERR_INTERNAL);
+        return ERR_INTERNAL;
+    }
 
     semantic_free(&sem_ctx);
     ast_free(ast);

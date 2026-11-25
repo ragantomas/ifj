@@ -16,7 +16,7 @@ int symtable_hash(const char *key, int capacity) {
     unsigned long hash = 5381;
     int c;
 
-    while ((c = *key++)) {
+    while ((c = (unsigned char)*key++)) {
         hash = ((hash << 5) + hash) + c;
     }
 

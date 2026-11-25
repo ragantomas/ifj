@@ -497,3 +497,34 @@ static bool codegen_program(Codegen *gen, AstNode *node) {
                              "CALL $func$main\n"
                              "EXIT int@0\n") >= 0;
 }
+
+static bool codegen_func_def(Codegen *gen, AstNode *node)
+{
+    (void)gen;
+    (void)node;
+    return false;
+}
+
+static bool codegen_param(Codegen *gen, AstNode *node)
+{
+    (void)gen;
+    (void)node;
+    return false;
+}
+
+static bool codegen_return(Codegen *gen, AstNode *node)
+{
+    (void)gen;
+    (void)node;
+    return false;
+}
+
+static bool codegen_func_call(Codegen *gen, AstNode *node,
+                              char *result, size_t result_size)
+{
+    (void)gen;
+    (void)node;
+    (void)result;
+    (void)result_size;
+    return false;
+}

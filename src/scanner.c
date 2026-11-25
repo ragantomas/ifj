@@ -259,6 +259,12 @@ static bool handle_indentation(Token *tok) {
                     }
                 }
                 if (had_nl) {
+                    while ((c = read_char()) != EOF && c != '\n') {
+                        if (c != ' ' && c != '\t' && c != '\r') {
+                            error_lex("Viceradkovy komentar - za nim nesmi byt dalsi tokeny");
+                        }
+                    }
+                    unread_char(c);
                     spaces = 0;
                 }
                 after_comment = true;

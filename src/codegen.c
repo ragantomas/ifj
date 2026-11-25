@@ -611,7 +611,7 @@ static bool codegen_func_call(Codegen *gen, AstNode *node, char *result, size_t 
         return false;
 
     int argc = node->data.FuncCall.arg_count;
-    char(*args)[CODEGEN_BUFFER_SIZE] = NULL;
+    char (*args)[CODEGEN_BUFFER_SIZE] = NULL;
     bool ok = true;
 
     if (argc > 0) {

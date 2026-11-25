@@ -15,6 +15,13 @@
 #include <stddef.h>
 #include <stdio.h>
 
+typedef struct
+{
+    char **names;
+    size_t count;
+    size_t capacity;
+} CodegenDecls;
+
 typedef struct // Struktura uchovávající stav generátoru IFJcode26.
 {
     FILE *out;
@@ -22,6 +29,8 @@ typedef struct // Struktura uchovávající stav generátoru IFJcode26.
     FILE *code;
     int label_counter;
     int temp_counter;
+    bool in_function;
+    CodegenDecls declarations;
 } Codegen;
 
 void codegen_init(Codegen *gen,
@@ -34,7 +43,7 @@ void codegen_header(Codegen *gen); // Vygeneruje hlavičku cílového kódu IFJc
 
 void codegen_emit_line(Codegen *gen, const char *line); // Vypíše jeden řádek generovaného kódu.
 
-int codegen_new_label(Codegen *gen); // Vytvoří nové jedinečné návěští a vrátí jeho číslo.
+int codegen_new_label(Codegen *gen);              // Vytvoří nové jedinečné návěští a vrátí jeho číslo.
 void codegen_emit_label(Codegen *gen, int label); // Vygeneruje instrukci LABEL pro zadané návěští.
 
 int codegen_new_temp(Codegen *gen, char *buffer,

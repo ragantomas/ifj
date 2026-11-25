@@ -637,12 +637,18 @@ Token get_next_token(void) {
                 }
             }
 
-            // Volitelna pripona 'd' nebo 'D'
-            if (c == 'd' || c == 'D') {
-                is_double = true;
-            } else {
-                unread_char(c);
+            // 'd' nebo 'D'
+            if (is_double && (c == 'd' || c == 'D')) {
+                c = read_char();
             }
+
+            // Znak za ciselnym literalem
+            if (isalnum(c) || c == '_') {
+                strbuf_free(&sb);
+                error_lex("Neplatny znak za ciselnym literalem");
+            }
+
+            unread_char(c);
 
             tok.line = current_line;
             if (is_double || has_exp) {

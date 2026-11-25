@@ -19,6 +19,10 @@ static int current_line = 1;
 
 // Zanoreni zavorek - uvnitr zavorek ignorujeme novy radek a odsazeni
 static int paren_depth = 0;
+static bool check_continuation_indent = false;
+static int continuation_spaces = 0;
+static bool continuation_has_tab = false;
+static bool continuation_after_comment = false;
 
 // Zasobnik pro spravu odsazeni (INDENT a DEDENT)
 #define MAX_INDENTS 128
@@ -91,6 +95,10 @@ void scanner_init(FILE *input) {
     source = input;
     current_line = 1;
     paren_depth = 0;
+    check_continuation_indent = false;
+    continuation_spaces = 0;
+    continuation_has_tab = false;
+    continuation_after_comment = false;
     indent_top = 0;
     indents[0] = 0;
     dedents_to_emit = 0;
@@ -317,7 +325,20 @@ static bool handle_indentation(Token *tok) {
         return false;
     }
 }
+static void check_continuation(void) {
+    if (!check_continuation_indent)
+        return;
 
+    if (continuation_has_tab) {
+        error_lex("Tabulator na zacatku radku neni povolen");
+    }
+
+    if (continuation_spaces <= indents[indent_top]) {
+        error_lex("Nedostatecne odsazeni uvnitr zavorek");
+    }
+
+    check_continuation_indent = false;
+}
 Token get_next_token(void) {
     Token tok;
     tok.attr.str_val = NULL;
@@ -356,6 +377,12 @@ Token get_next_token(void) {
 
         // Mezery a tabulatory uvnitr radku ignorujeme
         if (c == ' ' || c == '\t' || c == '\r') {
+            if (check_continuation_indent && !continuation_after_comment) {
+                if (c == ' ')
+                    continuation_spaces++;
+                else if (c == '\t')
+                    continuation_has_tab = true;
+            }
             continue;
         }
 
@@ -364,6 +391,10 @@ Token get_next_token(void) {
             current_line++;
             // Uvnitr zavorek je LF jen bily znak, nerozdeluje prikazy
             if (paren_depth > 0) {
+                check_continuation_indent = true;
+                continuation_spaces = 0;
+                continuation_has_tab = false;
+                continuation_after_comment = false;
                 continue;
             }
             need_indent_check = true;
@@ -399,11 +430,20 @@ Token get_next_token(void) {
                         tok.type = TOKEN_NEWLINE;
                         tok.line = current_line - 1;
                         return tok;
+                    } else if (c == '\n') {
+                        check_continuation_indent = true;
+                        continuation_spaces = 0;
+                        continuation_has_tab = false;
+                        continuation_after_comment = false;
                     }
                 }
                 continue;
             } else if (next == '*') {
                 // Blokovy komentar s vnorenim
+                if (check_continuation_indent) {
+                    continuation_after_comment = true;
+                }
+
                 int depth = 1;
                 bool had_nl = false;
                 while (depth > 0) {
@@ -445,17 +485,23 @@ Token get_next_token(void) {
                         tok.type = TOKEN_NEWLINE;
                         tok.line = current_line - 1;
                         return tok;
+                    } else if (c == '\n') {
+                        check_continuation_indent = true;
+                        continuation_spaces = 0;
+                        continuation_has_tab = false;
+                        continuation_after_comment = false;
                     }
                 }
                 continue;
             } else {
+                check_continuation();
                 unread_char(next);
                 tok.type = TOKEN_DIV;
                 tok.line = current_line;
                 return tok;
             }
         }
-
+        check_continuation();
         // Retezcove literaly
         if (c == '"') {
             StrBuf sb;

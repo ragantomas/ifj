@@ -37,6 +37,15 @@ static bool codegen_while(Codegen *gen, AstNode *node);
 static bool copy_stream(FILE *src, FILE *dest);
 // Projde definice funkcí a vytvoří vstupní bod programu, který zavolá main.
 static bool codegen_program(Codegen *gen, AstNode *node);
+// Vygeneruje definici funkce v cílovém kódu IFJcode26.
+static bool codegen_func_def(Codegen *gen, AstNode *node);
+// Vygeneruje předání a inicializaci parametrů funkce.
+static bool codegen_param(Codegen *gen, AstNode *node);
+// Vygeneruje instrukce pro návrat z funkce a případnou návratovou hodnotu.
+static bool codegen_return(Codegen *gen, AstNode *node);
+// Vygeneruje volání funkce a uloží její návratovou hodnotu do bufferu.
+static bool codegen_func_call(Codegen *gen, AstNode *node, char *result, size_t result_size);
+// Inicializuje generátor a nastaví výstupní proud.
 // Inicializuje generátor a nastaví výstupní proud.
 void codegen_init(Codegen *gen, FILE *out) {
     gen->out = out;

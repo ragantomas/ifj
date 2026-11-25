@@ -541,10 +541,6 @@ Token get_next_token(void) {
             if (c != '.') {
                 while ((c = read_char()) != EOF) {
                     if (isdigit(c)) {
-                        if (starts_with_zero && sb.len == 1) {
-                            strbuf_free(&sb);
-                            error_lex("Nenulovy int nesmi zacinat nulou");
-                        }
                         strbuf_append(&sb, (char)c);
                         prev = (char)c;
                     } else if (c == '_') {
@@ -654,6 +650,10 @@ Token get_next_token(void) {
                 tok.attr.double_val = strtod(sb.buf, NULL);
             } else {
                 tok.type = TOKEN_INT_LITERAL;
+                if (starts_with_zero && sb.len > 1) {
+                    strbuf_free(&sb);
+                    error_lex("Nenulovy int nesmi zacinat nulou");
+                }
                 tok.attr.int_val = strtoll(sb.buf, NULL, 10);
             }
 

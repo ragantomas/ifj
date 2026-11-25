@@ -7,7 +7,7 @@
 * xlazarm00 (Maxim Lazarev)
 
  */
-ifndef CODEGEN_H
+#ifndef CODEGEN_H
 #define CODEGEN_H
 
 #include "ast.h"

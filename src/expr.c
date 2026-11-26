@@ -424,10 +424,13 @@ static bool reduce_handle(Parser *parser, PrecStack *stack) {
                     expect_arg = true;
                 }
             }
-            if (expect_arg) {
-                ast_free(result_node);
-                parser_error(parser, 2, "Nedostatek carka pred ')'");
-                return false;
+            if (expect_arg) { // ',' NEWLINE ')'
+                if (rhs[rhs_len - 1].line == rhs[rhs_len - 2].line) {
+                    ast_free(result_node);
+                    parser_error(parser, 2,
+                                 "Koncova carka neni povolena na stejnem radku jako ')'");
+                    return false;
+                }
             }
         }
     } else {
@@ -486,6 +489,12 @@ AstNode *parse_expr(Parser *parser) {
 
         PrecSymbol in_sym = token_to_prec_symbol(parser, prev_was_expr, paren_depth);
         PrecAction action = PREC_TABLE[top_term->symbol][in_sym];
+
+        // zakaz volani literalu jako funkce
+        if (top_term->symbol == P_ID_LIT && in_sym == P_LPAREN &&
+            top_term->tok_type != TOKEN_IDENTIFIER) {
+            action = A_ERR;
+        }
 
         if (action == A_ACCEPT) {
             /* Na zasobniku musi byt prave '$ E' */

@@ -104,7 +104,7 @@ static bool expect_endof_stmt(Parser *parser, const char *err_msg) {
     if (!parser || !err_msg)
         return false;
 
-    if (parser_check(parser, TOKEN_NEWLINE)) {
+    if (parser_check(parser, TOKEN_NEWLINE) || parser_check(parser, TOKEN_SEMICOLON)) {
         return parser_advance(parser);
     }
     if (parser_check(parser, TOKEN_DEDENT) || parser_check(parser, TOKEN_EOF)) {
@@ -117,6 +117,13 @@ static bool expect_endof_stmt(Parser *parser, const char *err_msg) {
 
 void parser_skip(Parser *parser) {
     while (parser && parser->error_code == 0 && parser_check(parser, TOKEN_NEWLINE)) {
+        parser_advance(parser);
+    }
+}
+
+void parser_skip_block(Parser *parser) {
+    while (parser && parser->error_code == 0 &&
+           (parser_check(parser, TOKEN_NEWLINE) || parser_check(parser, TOKEN_SEMICOLON))) {
         parser_advance(parser);
     }
 }
@@ -289,8 +296,18 @@ static AstNode *parse_func_def(Parser *parser) {
                 ast_free(func);
                 return NULL;
             }
-            if (parser_check(parser, TOKEN_COMMA)) { // pokud vidíš čarku pokracuj v params
+            if (parser_check(parser, TOKEN_COMMA)) { // koncová čárka nebo pokračování params
+                int comma_line = parser->current.line;
                 parser_advance(parser);
+                if (parser_check(parser, TOKEN_RPAREN)) {
+                    if (parser->current.line == comma_line) {
+                        parser_error(parser, 2,
+                                     "Koncova carka neni povolena na stejnem radku jako ')'");
+                        ast_free(func);
+                        return NULL;
+                    }
+                    break;
+                }
             } else {
                 break;
             }
@@ -408,8 +425,8 @@ static AstNode *parse_block(Parser *parser) {
         return NULL;
     }
 
-    // SKIP BÍLÝCH ZNAKŮ
-    parser_skip(parser);
+    // SKIP BÍLÝCH ZNAKŮ a středníky
+    parser_skip_block(parser);
     // je tam něco?
     if (parser_check(parser, TOKEN_DEDENT) || parser_check(parser, TOKEN_EOF)) {
         parser_error(parser, 2, "Odsazeny blok nesmi byt prazdny");
@@ -431,8 +448,8 @@ static AstNode *parse_block(Parser *parser) {
             parser_error(parser, 99, "Nedostatek pameti pro pridani prikazu do bloku");
             return NULL;
         }
-        // SKIP BÍLÝCH ZNAKŮ
-        parser_skip(parser);
+        // SKIP BÍLÝCH ZNAKŮ a středníků
+        parser_skip_block(parser);
     }
 
     if (!parser_expect(parser, TOKEN_DEDENT, "Ocekavano ukonceni bloku DEDENTEM")) {
@@ -456,8 +473,40 @@ static AstNode *parse_statement(Parser *parser) {
         return parse_while_stmt(parser);
     case TOKEN_KW_RETURN:
         return parse_return_stmt(parser);
-    case TOKEN_IDENTIFIER:
-        return parse_assign(parser);
+    case TOKEN_IDENTIFIER: {
+        const Token *next = parser_peek(parser);
+        if (parser->error_code != 0)
+            return NULL;
+        if (next && next->type == TOKEN_ASSIGN) {
+            return parse_assign(parser);
+        }
+        // výraz | volání funkce
+        AstNode *expr = parse_expr(parser);
+        if (!expr)
+            return NULL;
+        if (!expect_endof_stmt(parser, "Ocekavan konec radku za vyrazem")) {
+            ast_free(expr);
+            return NULL;
+        }
+        return expr;
+    }
+    case TOKEN_LPAREN:
+    case TOKEN_INT_LITERAL:
+    case TOKEN_DOUBLE_LITERAL:
+    case TOKEN_STRING_LITERAL:
+    case TOKEN_KW_TRUE:
+    case TOKEN_KW_FALSE:
+    case TOKEN_MINUS:
+    case TOKEN_NOT: {
+        AstNode *expr = parse_expr(parser);
+        if (!expr)
+            return NULL;
+        if (!expect_endof_stmt(parser, "Ocekavan konec radku za vyrazem")) {
+            ast_free(expr);
+            return NULL;
+        }
+        return expr;
+    }
     default:
         parser_error(parser, 2, "Neocekavany zacatek prikazu");
         return NULL;
@@ -519,7 +568,7 @@ static AstNode *parse_var_decl(Parser *parser, bool is_mutable) {
     return decl;
 }
 
-// ID = <expr> || ID(<args>)
+// ID = <expr>
 static AstNode *parse_assign(Parser *parser) {
     int line = parser->current.line;
     char *id_name = str_duplicate(parser->current.attr.str_val);
@@ -529,41 +578,29 @@ static AstNode *parse_assign(Parser *parser) {
     }
     parser_advance(parser);
 
-    // ID = <expr>
-    if (parser_check(parser, TOKEN_ASSIGN)) {
-        parser_advance(parser);
-        AstNode *assign = ast_create_node(NODE_ASSIGN, line);
-        if (!assign) {
-            free(id_name);
-            parser_error(parser, 99, "Nedostatek pameti pro NODE_ASSIGN");
-            return NULL;
-        }
-        assign->data.Assign.name = id_name;
-        assign->data.Assign.value = parse_expr(parser);
-        if (!assign->data.Assign.value) {
-            ast_free(assign);
-            return NULL;
-        }
-        if (!expect_endof_stmt(parser, "Ocekavan konec radku za prirazenim")) {
-            ast_free(assign);
-            return NULL;
-        }
-        return assign;
-    } else if (parser_check(parser, TOKEN_LPAREN)) { // ID(<args>)
-        AstNode *call = parse_func_call(parser, id_name, line);
+    // =
+    if (!parser_expect(parser, TOKEN_ASSIGN, "Ocekavano '=' pri prirazeni")) {
         free(id_name);
-        if (!call)
-            return NULL;
-        if (!expect_endof_stmt(parser, "Ocekavan konec radku za volanim funkce")) {
-            ast_free(call);
-            return NULL;
-        }
-        return call;
-    } else {
-        free(id_name);
-        parser_error(parser, 2, "Ocekavame '=' nebo '(' za identifikatorem");
         return NULL;
     }
+
+    AstNode *assign = ast_create_node(NODE_ASSIGN, line);
+    if (!assign) {
+        free(id_name);
+        parser_error(parser, 99, "Nedostatek pameti pro NODE_ASSIGN");
+        return NULL;
+    }
+    assign->data.Assign.name = id_name;
+    assign->data.Assign.value = parse_expr(parser);
+    if (!assign->data.Assign.value) {
+        ast_free(assign);
+        return NULL;
+    }
+    if (!expect_endof_stmt(parser, "Ocekavan konec radku za prirazenim")) {
+        ast_free(assign);
+        return NULL;
+    }
+    return assign;
 }
 
 // ID "(" <args> ")"
@@ -721,7 +758,7 @@ static AstNode *parse_return_stmt(Parser *parser) {
 
     // <expr>?
     if (!parser_check(parser, TOKEN_NEWLINE) && !parser_check(parser, TOKEN_DEDENT) &&
-        !parser_check(parser, TOKEN_EOF)) {
+        !parser_check(parser, TOKEN_EOF) && !parser_check(parser, TOKEN_SEMICOLON)) {
         ret->data.ReturnStmt.expr = parse_expr(parser);
         if (!ret->data.ReturnStmt.expr) {
             ast_free(ret);

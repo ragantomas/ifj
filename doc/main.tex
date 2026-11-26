@@ -1,46 +1,77 @@
 \documentclass[a4paper, 11pt]{article}
-\usepackage{graphicx} % Required for inserting images
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
 \usepackage[czech]{babel}
-\RequirePackage[unicode]{hyperref}
-% utf-8
-\RequirePackage[T1]{fontenc}
-\RequirePackage[utf8]{inputenc}
-\RequirePackage{lmodern}
-\RequirePackage[left=2cm,text={17cm, 24cm},top=2cm, bottom=3cm]{geometry}
+\usepackage{graphicx}
+\usepackage[left=2cm, text={17cm, 24cm}, top=2cm, bottom=3cm]{geometry}
+\usepackage[unicode, hidelinks]{hyperref}
+
+% packages
+\usepackage{amsmath}
+
+% <bruh>
+\newcommand{\nterm}[1]{\ensuremath{<\text{#1}>}}
+\newcommand{\term}[1]{\texttt{#1}}
 
 \title{        
     \includegraphics[scale=0.10,keepaspectratio]{logo_cz.png} \\
     \vspace{2em}
     \large
-    FORMÁLNI JAZYKY\\
+    FORMÁLNI JAZYKY A ALGORITMY\\
     2026/2027\\
     \vspace{1em}
     Dokumentace projektu\\
+    Varianta TRP-IZP\\
     \vspace{1em}
 }
 \author{
-Tomáš Ragan\\
-    xragant00
+\textbf{Tomáš Ragan}\\
+    xragant00 (281685)
     \\
     \\
     Tomáš Procházka\\
-    xlogin
+    xprocht00 (281931)
     \\
     \\
     Maxim Lazarev\\
-    xlogin
+    xlazarm00 (281984)
     \\
     \\
-    Mariia Naumenko \\
-    xlogin
+    Mariia Naumenko\\
+    xnaumem00 (262397)
     \\
     \\
 }
-\date{25. 11. 2026}
 
 \begin{document}
 \maketitle
 
+\begin{center}
+    \url{https://github.com/ragantomas/ifj}
+    \vspace{1cm}
+
+    \textbf{Rozdělení bodů:}\\
+    Tomáš Ragan: 25\,\%\\
+    Tomáš Procházka: 25\,\%\\
+    Maxim Lazarev: 25\,\%\\
+    Mariia Naumenko: 25\,\%
+    \vspace{1cm}
+
+    \textbf{Rozšíření:}
+    Žádná
+\end{center}
+
 \newpage
+\tableofcontents
+
+\newpage
+
+\input{obecne} \newpage
+\input{lexer} \newpage
+\input{syntaktika} \newpage
+\input{semantika} \newpage
+\input{codegen} \newpage
+
 
 \end{document}

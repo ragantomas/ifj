@@ -1,0 +1,10 @@
+\section{Tabulka symbolů a sémanticka analýza}
+
+\subsection{Tabulka symbolů (\texttt{symtable.c}, \texttt{symtable.h})}
+Na vyřešení tabulek symbolů jsme si vybrali variantu TRP-IZP. V hashovací tabulce byl použit algoritmus DJB pomoci bitového posunu. Každému slotu je priřazen jeden ze stavů STATE\_EMPTY, STATE\_OCCUPIED nebo STATE\_DELETED. Na mazaní symbolů je použitá metóda zaslepení. Při hledání symbolů algoritmus přeskakuje STATE\_DELETED a skončí až při STATE\_EMPTY nebo při projití veškeré kapacity hashovací tabulky. Při vkladání symbolů si algoritmus zapamatuje první místo se stavem STATE\_DELETED, ale pokračuje až do chvíle dokuď nenarazí na STATE\_EMPTY pro zjištění, zda-li stejný symbol se v tabulce již nenachází. Při veškerých vyše uvedených operací je průmerná časova složitost O(1).
+
+\subsection{Zásobník rozsahů platnosti}
+V této části byly použity dvě tabulky, jedna z nich je globálni, která drží veškeré vestavěné i uživatelské funkce, druhá, lokální, drží veškeré proměnné a parametry. Dále byl implementován jednosměrně vázaný seznam uzlů, přičemž každý z nich obsahuje svou vlastní hashovací tabulku.
+
+\subsection{Sémantická analýza (\texttt{semantic.c}, \texttt{semantic.h})}
+Vstupem sémantické analýzy je kořen AST, který je vytvořen parserem a jehož výstupem je jeden z přislušních návratových kódů. Při inicializaci jsou do globálni tabulky vloženy všechny vestavěné funkce. Při prvním průchodu jsou přejdeny všechny definice funkcí, následně jsou uloženy jejich příslušné návratové typy, jejich počet a typ parametrů. Pak následně jsou zkontrolovány duplicitní názvy funkci/ parametrů, nepovolené typy v hlavičce, podmínky pro funkci main. Při druhém průchodu jsou následně kontrolována těla všech funkcí. 

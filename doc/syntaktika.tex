@@ -1,0 +1,22 @@
+\section{Syntaktická část}
+
+\subsection{LL Gramatika}
+
+% LL tabulka
+\begin{align*}
+1. \nterm{program}\ :: \term{import}\ \term{id("ifj26")}\ \term{.}\ \term{*}\ \term{NEWLINE}\ \nterm{func\_list}\ \term{EOF}\\
+2. \nterm{func\_list}\ ::\ \nterm{func\_def}\ \nterm{func\_list}\ \mid \varepsilon \\
+3. \nterm{func\_def}\ ::\  \nterm{func\_main}\ \term{def}\ \term{id}\ \term{(}\ \nterm{params}\ \term{)}\ \nterm{return\_type}\ \term{=}\ \nterm{func\_body} \\
+4. \nterm{func\_main}\ :: \ \term{@}\ \term{id("main")}\ \mid \varepsilon \\
+5. \nterm{params}\ ::\ \nterm{param}\ \nterm{params\_c}\ \mid \varepsilon \\
+6. \nterm{params\_c}\ ::\ \term{,}\ \nterm{param}\ \nterm{params\_c}\ \mid \varepsilon \\
+7. \nterm{param}\ ::\ \term{id}\ \term{:} \nterm{type} \\
+8. \nterm{type}\ :: \ TYPE \\
+9. \nterm{return\_type}\ ::\ \term{:}\ \nterm{type}\ \mid \varepsilon \\
+10. \nterm{func\_body}\ :: \ \term{NEWLINE}\ \nterm{block}\ \mid \ \nterm{expr}\ \term{NEWLINE} \\
+11. \nterm{block}\ :: \ \term{INDENT}\ \nterm{stmt}\ \nterm{stmt\_list}\ \term{DEDENT} \\
+12. \nterm{stmt\_list}\ ::\ \nterm{stmt}\ \nterm{stmt\_list}\ \mid \varepsilon \\
+13. \nterm{stmt}\ :: \ 
+\end{align*}
+
+\subsection{Precedenční analýza}

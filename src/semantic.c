@@ -947,7 +947,7 @@ static SemanticError semantic_check_func_body(SemanticContext *ctx, AstNode *fun
     return SEM_OK;
 }
 
-// Kontrola funkcie podľa indexu s 3-stavovou detekciou cyklov
+// Kontrola funkcie podľa indexu
 // Pred spustením uloží kontext aktuálnej funkcie, aby sa dala bezpečne zavolať aj na vyžiadanie
 static SemanticError semantic_check_func(SemanticContext *ctx, int func_index) {
     if (ctx == NULL || ctx->program == NULL || ctx->func_states == NULL ||

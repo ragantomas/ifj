@@ -4,7 +4,7 @@
 *
 *  Projekt: Implementace překladače imperativního jazyka IFJ26
 * Autor:
-* xlazrm00 (Maxim Lazarev)
+* xlazarm00 (Maxim Lazarev)
 
  */
 #ifndef CODEGEN_H
@@ -15,17 +15,27 @@
 #include <stddef.h>
 #include <stdio.h>
 
+typedef struct {
+    char **names;
+    size_t count;
+    size_t capacity;
+} CodegenDecls;
+
 typedef struct // Struktura uchovávající stav generátoru IFJcode26.
 {
     FILE *out;
+    FILE *defs;
+    FILE *code;
     int label_counter;
     int temp_counter;
+    bool in_function;
+    CodegenDecls declarations;
 } Codegen;
 
 void codegen_init(Codegen *gen,
                   FILE *out); // Inicializuje generátor a nastaví výstupní proud.
 
-void codegen_generate(Codegen *gen,
+bool codegen_generate(Codegen *gen,
                       AstNode *root); // Spustí generování cílového kódu na základě AST.
 
 void codegen_header(Codegen *gen); // Vygeneruje hlavičku cílového kódu IFJcode26.
@@ -40,13 +50,6 @@ int codegen_new_temp(Codegen *gen, char *buffer,
                                    // její název do bufferu.
 bool codegen_declare_variable(Codegen *gen,
                               const char *name); // Vygeneruje deklaraci globální proměnné.
-void codegen_assign_int(Codegen *gen, const char *name,
-                        int value); // Přiřadí celočíselnou hodnotu globální proměnné.
-void codegen_assign_string(Codegen *gen, const char *name,
-                           const char *value); // Přiřadí řetězcovou hodnotu globální proměnné.
-void codegen_assign_bool(Codegen *gen, const char *name,
-                         bool value); // Přiřadí logickou hodnotu globální proměnné.
-// Vygeneruje binární operaci se dvěma operandy a cílovou proměnnou.
 void codegen_binary_op(Codegen *gen, const char *op, const char *dest, const char *left,
                        const char *right);
 bool codegen_escape_string( // Escape řetězců

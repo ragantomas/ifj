@@ -13,6 +13,7 @@
 #include "ast.h"
 #include "parser.h"
 
+// zpracuje výraz pomocí precedenční analýzy a vytvoří odpovídající AST
 AstNode *parse_expr(Parser *parser);
 
 #endif // EXPR_H

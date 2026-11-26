@@ -49,6 +49,23 @@ static bool codegen_func_call(Codegen *gen, AstNode *node, char *result, size_t 
 static void decls_free(CodegenDecls *decls);
 static bool decls_register(CodegenDecls *decls, const char *name, bool *is_new);
 static const char *frame_prefix(const Codegen *gen);
+static bool codegen_builtin_read_line(Codegen *gen, AstNode *node, char *result, size_t size);
+static bool codegen_builtin_read_int(Codegen *gen, AstNode *node, char *result, size_t size);
+static bool codegen_builtin_read_double(Codegen *gen, AstNode *node, char *result, size_t size);
+static bool codegen_builtin_print(Codegen *gen, AstNode *node, char *result, size_t size);
+static bool codegen_builtin_to_str(Codegen *gen, AstNode *node, char *result, size_t size);
+static bool codegen_builtin_to_int(Codegen *gen, AstNode *node, char *result, size_t size);
+static bool codegen_builtin_str_length(Codegen *gen, AstNode *node, char *result, size_t size);
+static bool codegen_builtin_sub_str(Codegen *gen, AstNode *node, char *result, size_t size);
+static bool codegen_builtin_ord(Codegen *gen, AstNode *node, char *result, size_t size);
+static bool codegen_builtin_chr(Codegen *gen, AstNode *node, char *result, size_t size);
+typedef bool (*BuiltinFn)(Codegen *, AstNode *, char *, size_t);
+
+typedef struct {
+    const char *name;
+    int argc;
+    BuiltinFn fn;
+} BuiltinInfo;
 // Inicializuje generátor a nastaví výstupní proud.
 void codegen_init(Codegen *gen, FILE *out) {
     if (gen == NULL)
@@ -131,6 +148,315 @@ bool codegen_generate(Codegen *gen, AstNode *root) {
     decls_free(&gen->declarations);
     return ok;
 }
+
+// Bezpečně zkopíruje operand/výsledek do výstupního bufferu.
+static bool write_result(char *result, size_t result_size, const char *value) {
+    int n = snprintf(result, result_size, "%s", value);
+    return n >= 0 && (size_t)n < result_size;
+}
+static const BuiltinInfo BUILTINS[] = {
+    {"print", 1, codegen_builtin_print},
+    {"readLine", 0, codegen_builtin_read_line},
+    {"readInt", 0, codegen_builtin_read_int},
+    {"readDouble", 0, codegen_builtin_read_double},
+    {"toStr", 1, codegen_builtin_to_str},
+    {"toInt", 1, codegen_builtin_to_int},
+    {"strLength", 1, codegen_builtin_str_length},
+    {"subStr", 3, codegen_builtin_sub_str},
+    {"ord", 2, codegen_builtin_ord},
+    {"chr", 1, codegen_builtin_chr},
+};
+
+static const BuiltinInfo *find_builtin(const char *name) {
+    if (name == NULL)
+        return NULL;
+
+    for (size_t i = 0; i < sizeof(BUILTINS) / sizeof(BUILTINS[0]); i++) {
+        if (strcmp(BUILTINS[i].name, name) == 0)
+            return &BUILTINS[i];
+    }
+    return NULL;
+}
+
+static bool codegen_builtin_arg(Codegen *gen, AstNode *node, int index, char *result,
+                                size_t result_size) {
+    if (gen == NULL || node == NULL || index < 0 || index >= node->data.FuncCall.arg_count)
+        return false;
+
+    return codegen_expression(gen, node->data.FuncCall.args[index], result, result_size);
+}
+
+static bool codegen_builtin_call(Codegen *gen, AstNode *node, char *result, size_t result_size) {
+    if (gen == NULL || gen->out == NULL || node == NULL || node->type != NODE_FUNC_CALL ||
+        result == NULL || result_size == 0)
+        return false;
+
+    const BuiltinInfo *builtin = find_builtin(node->data.FuncCall.func_name);
+
+    if (builtin == NULL || node->data.FuncCall.arg_count != builtin->argc)
+        return false;
+
+    return builtin->fn(gen, node, result, result_size);
+}
+
+static bool codegen_read(Codegen *gen, const char *type, const char *fallback, char *result,
+                         size_t result_size) {
+    char temp[CODEGEN_TEMP_SIZE];
+
+    if (gen == NULL || gen->out == NULL || !codegen_new_temp(gen, temp, sizeof(temp)))
+        return false;
+
+    int ok_label = codegen_new_label(gen);
+
+    if (fprintf(gen->out, "READ %s %s\n", temp, type) < 0 ||
+        fprintf(gen->out, "JUMPIFNEQ $label%d %s nil@nil\n", ok_label, temp) < 0 ||
+        fprintf(gen->out, "MOVE %s %s\n", temp, fallback) < 0)
+        return false;
+
+    codegen_emit_label(gen, ok_label);
+    return write_result(result, result_size, temp);
+}
+
+static bool codegen_builtin_read_line(Codegen *gen, AstNode *node, char *result, size_t size) {
+    (void)node;
+    return codegen_read(gen, "string", "string@", result, size);
+}
+
+static bool codegen_builtin_read_int(Codegen *gen, AstNode *node, char *result, size_t size) {
+    (void)node;
+    return codegen_read(gen, "int", "int@0", result, size);
+}
+
+static bool codegen_builtin_read_double(Codegen *gen, AstNode *node, char *result, size_t size) {
+    (void)node;
+    return codegen_read(gen, "float", "float@0x0p+0", result, size);
+}
+
+static bool codegen_builtin_str_length(Codegen *gen, AstNode *node, char *result,
+                                       size_t result_size) {
+    char arg[CODEGEN_BUFFER_SIZE];
+    char temp[CODEGEN_TEMP_SIZE];
+
+    if (!codegen_builtin_arg(gen, node, 0, arg, sizeof(arg)) ||
+        !codegen_new_temp(gen, temp, sizeof(temp)))
+        return false;
+
+    if (fprintf(gen->out, "STRLEN %s %s\n", temp, arg) < 0)
+        return false;
+
+    return write_result(result, result_size, temp);
+}
+
+static bool codegen_builtin_chr(Codegen *gen, AstNode *node, char *result, size_t result_size) {
+    char arg[CODEGEN_BUFFER_SIZE];
+    char temp[CODEGEN_TEMP_SIZE];
+
+    if (!codegen_builtin_arg(gen, node, 0, arg, sizeof(arg)) ||
+        !codegen_new_temp(gen, temp, sizeof(temp)))
+        return false;
+
+    if (fprintf(gen->out, "INT2CHAR %s %s\n", temp, arg) < 0)
+        return false;
+
+    return write_result(result, result_size, temp);
+}
+
+static bool codegen_builtin_to_int(Codegen *gen, AstNode *node, char *result, size_t result_size) {
+    char arg[CODEGEN_BUFFER_SIZE];
+    char type[CODEGEN_TEMP_SIZE];
+    char temp[CODEGEN_TEMP_SIZE];
+
+    if (!codegen_builtin_arg(gen, node, 0, arg, sizeof(arg)) ||
+        !codegen_new_temp(gen, type, sizeof(type)) || !codegen_new_temp(gen, temp, sizeof(temp)))
+        return false;
+
+    int int_label = codegen_new_label(gen);
+    int end_label = codegen_new_label(gen);
+
+    if (fprintf(gen->out, "TYPE %s %s\n", type, arg) < 0 ||
+        fprintf(gen->out, "JUMPIFEQ $label%d %s string@int\n", int_label, type) < 0 ||
+        fprintf(gen->out, "FLOAT2INT %s %s\n", temp, arg) < 0 ||
+        fprintf(gen->out, "JUMP $label%d\n", end_label) < 0)
+        return false;
+
+    codegen_emit_label(gen, int_label);
+
+    if (fprintf(gen->out, "MOVE %s %s\n", temp, arg) < 0)
+        return false;
+
+    codegen_emit_label(gen, end_label);
+    return write_result(result, result_size, temp);
+}
+
+static bool codegen_builtin_ord(Codegen *gen, AstNode *node, char *result, size_t result_size) {
+    char str[CODEGEN_BUFFER_SIZE];
+    char index[CODEGEN_TEMP_SIZE];
+    char length[CODEGEN_TEMP_SIZE];
+    char temp[CODEGEN_TEMP_SIZE];
+
+    if (!codegen_builtin_arg(gen, node, 0, str, sizeof(str)) ||
+        !codegen_builtin_arg(gen, node, 1, index, sizeof(index)) ||
+        !codegen_new_temp(gen, length, sizeof(length)) ||
+        !codegen_new_temp(gen, temp, sizeof(temp)))
+        return false;
+
+    int invalid_label = codegen_new_label(gen);
+    int end_label = codegen_new_label(gen);
+
+    if (fprintf(gen->out, "STRLEN %s %s\n", length, str) < 0 ||
+        fprintf(gen->out, "LT %s %s int@0\n", temp, index) < 0 ||
+        fprintf(gen->out, "JUMPIFEQ $label%d %s bool@true\n", invalid_label, temp) < 0 ||
+        fprintf(gen->out, "LT %s %s %s\n", temp, index, length) < 0 ||
+        fprintf(gen->out, "JUMPIFEQ $label%d %s bool@false\n", invalid_label, temp) < 0 ||
+        fprintf(gen->out, "STRI2INT %s %s %s\n", temp, str, index) < 0 ||
+        fprintf(gen->out, "JUMP $label%d\n", end_label) < 0)
+        return false;
+
+    codegen_emit_label(gen, invalid_label);
+
+    if (fprintf(gen->out, "MOVE %s int@-1\n", temp) < 0)
+        return false;
+
+    codegen_emit_label(gen, end_label);
+    return write_result(result, result_size, temp);
+}
+
+static bool codegen_builtin_sub_str(Codegen *gen, AstNode *node, char *result, size_t result_size) {
+    char str[CODEGEN_BUFFER_SIZE];
+    char start[CODEGEN_TEMP_SIZE];
+    char end[CODEGEN_TEMP_SIZE];
+    char length[CODEGEN_TEMP_SIZE];
+    char index[CODEGEN_TEMP_SIZE];
+    char check[CODEGEN_TEMP_SIZE];
+    char character[CODEGEN_TEMP_SIZE];
+    char temp[CODEGEN_TEMP_SIZE];
+
+    if (!codegen_builtin_arg(gen, node, 0, str, sizeof(str)) ||
+        !codegen_builtin_arg(gen, node, 1, start, sizeof(start)) ||
+        !codegen_builtin_arg(gen, node, 2, end, sizeof(end)) ||
+        !codegen_new_temp(gen, length, sizeof(length)) ||
+        !codegen_new_temp(gen, index, sizeof(index)) ||
+        !codegen_new_temp(gen, check, sizeof(check)) ||
+        !codegen_new_temp(gen, character, sizeof(character)) ||
+        !codegen_new_temp(gen, temp, sizeof(temp)))
+        return false;
+
+    int error_label = codegen_new_label(gen);
+    int loop_label = codegen_new_label(gen);
+    int exit_label = codegen_new_label(gen);
+
+    if (fprintf(gen->out, "STRLEN %s %s\n", length, str) < 0 ||
+        fprintf(gen->out, "LT %s %s int@0\n", check, start) < 0 ||
+        fprintf(gen->out, "JUMPIFEQ $label%d %s bool@true\n", error_label, check) < 0 ||
+        fprintf(gen->out, "LT %s %s int@0\n", check, end) < 0 ||
+        fprintf(gen->out, "JUMPIFEQ $label%d %s bool@true\n", error_label, check) < 0 ||
+        fprintf(gen->out, "GT %s %s %s\n", check, start, end) < 0 ||
+        fprintf(gen->out, "JUMPIFEQ $label%d %s bool@true\n", error_label, check) < 0 ||
+        fprintf(gen->out, "LT %s %s %s\n", check, start, length) < 0 ||
+        fprintf(gen->out, "JUMPIFEQ $label%d %s bool@false\n", error_label, check) < 0 ||
+        fprintf(gen->out, "GT %s %s %s\n", check, end, length) < 0 ||
+        fprintf(gen->out, "JUMPIFEQ $label%d %s bool@true\n", error_label, check) < 0 ||
+        fprintf(gen->out, "MOVE %s string@\n", temp) < 0 ||
+        fprintf(gen->out, "MOVE %s %s\n", index, start) < 0)
+        return false;
+
+    codegen_emit_label(gen, loop_label);
+
+    if (fprintf(gen->out, "JUMPIFEQ $label%d %s %s\n", exit_label, index, end) < 0 ||
+        fprintf(gen->out, "GETCHAR %s %s %s\n", character, str, index) < 0 ||
+        fprintf(gen->out, "CONCAT %s %s %s\n", temp, temp, character) < 0 ||
+        fprintf(gen->out, "ADD %s %s int@1\n", index, index) < 0 ||
+        fprintf(gen->out, "JUMP $label%d\n", loop_label) < 0)
+        return false;
+
+    codegen_emit_label(gen, error_label);
+
+    if (fprintf(gen->out, "EXIT int@40\n") < 0)
+        return false;
+
+    codegen_emit_label(gen, exit_label);
+    return write_result(result, result_size, temp);
+}
+
+static bool codegen_builtin_to_str(Codegen *gen, AstNode *node, char *result, size_t result_size) {
+    char arg[CODEGEN_BUFFER_SIZE];
+    char type[CODEGEN_TEMP_SIZE];
+    char temp[CODEGEN_TEMP_SIZE];
+
+    if (!codegen_builtin_arg(gen, node, 0, arg, sizeof(arg)) ||
+        !codegen_new_temp(gen, type, sizeof(type)) || !codegen_new_temp(gen, temp, sizeof(temp)))
+        return false;
+
+    int int_label = codegen_new_label(gen);
+    int float_label = codegen_new_label(gen);
+    int string_label = codegen_new_label(gen);
+    int bool_label = codegen_new_label(gen);
+    int end_label = codegen_new_label(gen);
+
+    if (fprintf(gen->out, "TYPE %s %s\n", type, arg) < 0 ||
+        fprintf(gen->out, "JUMPIFEQ $label%d %s string@int\n", int_label, type) < 0 ||
+        fprintf(gen->out, "JUMPIFEQ $label%d %s string@float\n", float_label, type) < 0 ||
+        fprintf(gen->out, "JUMPIFEQ $label%d %s string@string\n", string_label, type) < 0 ||
+        fprintf(gen->out, "JUMPIFEQ $label%d %s string@bool\n", bool_label, type) < 0 ||
+        fprintf(gen->out, "MOVE %s string@()\n", temp) < 0 ||
+        fprintf(gen->out, "JUMP $label%d\n", end_label) < 0)
+        return false;
+
+    codegen_emit_label(gen, int_label);
+
+    if (fprintf(gen->out, "INT2STR %s %s\n", temp, arg) < 0 ||
+        fprintf(gen->out, "JUMP $label%d\n", end_label) < 0)
+        return false;
+
+    codegen_emit_label(gen, float_label);
+
+    if (fprintf(gen->out, "FLOAT2STR %s %s\n", temp, arg) < 0 ||
+        fprintf(gen->out, "JUMP $label%d\n", end_label) < 0)
+        return false;
+
+    codegen_emit_label(gen, string_label);
+
+    if (fprintf(gen->out, "MOVE %s %s\n", temp, arg) < 0 ||
+        fprintf(gen->out, "JUMP $label%d\n", end_label) < 0)
+        return false;
+
+    codegen_emit_label(gen, bool_label);
+
+    if (fprintf(gen->out, "MOVE %s string@false\n", temp) < 0 ||
+        fprintf(gen->out, "JUMPIFNEQ $label%d %s bool@true\n", end_label, arg) < 0 ||
+        fprintf(gen->out, "MOVE %s string@true\n", temp) < 0)
+        return false;
+
+    codegen_emit_label(gen, end_label);
+    return write_result(result, result_size, temp);
+}
+
+static bool codegen_builtin_print(Codegen *gen, AstNode *node, char *result, size_t result_size) {
+    char arg[CODEGEN_BUFFER_SIZE];
+    char type[CODEGEN_TEMP_SIZE];
+
+    if (!codegen_builtin_arg(gen, node, 0, arg, sizeof(arg)) ||
+        !codegen_new_temp(gen, type, sizeof(type)))
+        return false;
+
+    int unit_label = codegen_new_label(gen);
+    int end_label = codegen_new_label(gen);
+
+    if (fprintf(gen->out, "TYPE %s %s\n", type, arg) < 0 ||
+        fprintf(gen->out, "JUMPIFEQ $label%d %s string@nil\n", unit_label, type) < 0 ||
+        fprintf(gen->out, "WRITE %s\n", arg) < 0 ||
+        fprintf(gen->out, "JUMP $label%d\n", end_label) < 0)
+        return false;
+
+    codegen_emit_label(gen, unit_label);
+
+    if (fprintf(gen->out, "WRITE string@()\n") < 0)
+        return false;
+
+    codegen_emit_label(gen, end_label);
+    return write_result(result, result_size, "nil@nil");
+}
+
 // Vygeneruje deklaraci globální proměnné.
 bool codegen_declare_variable(Codegen *gen, const char *name) {
     if (gen == NULL || gen->defs == NULL || name == NULL)
@@ -200,11 +526,6 @@ static const BinOpInfo *find_bin_op(AstOpType op) {
             return &BIN_OPS[i];
     }
     return NULL;
-}
-// Bezpečně zkopíruje operand/výsledek do výstupního bufferu.
-static bool write_result(char *result, size_t result_size, const char *value) {
-    int n = snprintf(result, result_size, "%s", value);
-    return n >= 0 && (size_t)n < result_size;
 }
 // Vygeneruje unární minus pomocí SUB a dočasné proměnné.
 static bool codegen_unary(Codegen *gen, AstNode *node, char *result, size_t result_size) {
@@ -610,8 +931,12 @@ static bool codegen_func_call(Codegen *gen, AstNode *node, char *result, size_t 
         result == NULL || result_size == 0 || node->data.FuncCall.func_name == NULL)
         return false;
 
+    const BuiltinInfo *builtin = find_builtin(node->data.FuncCall.func_name);
+
+    if (builtin != NULL)
+        return codegen_builtin_call(gen, node, result, result_size);
     int argc = node->data.FuncCall.arg_count;
-    char (*args)[CODEGEN_BUFFER_SIZE] = NULL;
+    char(*args)[CODEGEN_BUFFER_SIZE] = NULL;
     bool ok = true;
 
     if (argc > 0) {

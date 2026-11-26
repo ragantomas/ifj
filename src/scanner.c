@@ -872,9 +872,17 @@ Token get_next_token(void) {
         case ';':
             tok.type = TOKEN_SEMICOLON;
             return tok;
-        case '@':
+        case '@': {
+            int next = read_char();
+
+            if (next != 'm') {
+                error_lex("Neplatny zapis anotace @main");
+            }
+
+            unread_char(next);
             tok.type = TOKEN_AT;
             return tok;
+        }
         default: {
             char err[64];
             snprintf(err, sizeof(err), "Nepovoleny znak na vstupu: '%c' (ASCII %d)", c, c);

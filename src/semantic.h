@@ -26,18 +26,18 @@ typedef enum {
     ERR_INTERNAL = 99   // Interná chyba prekládača
 } SemanticError;
 
+// Stav sémantickej kontroly funkcie (slúži na detekciu rekurzie pri odvodzovaní návratového typu)
 typedef enum { FUNC_UNCHECKED, FUNC_CHECKING, FUNC_CHECKED } FuncState;
 
 // Kontext sémantického analyzátora
 typedef struct {
-    Symtable *symtable;
-    ScopeStack *stack;
-    DataType current_return_type;
-    AstNode *program;
-    FuncState *func_states;
-    bool has_main;            // Či sa v programe nachádza funkcia @main
-    bool has_explicit_return; // Či ma funkcia v hlavičke zapísaný návratovy typ
-    bool has_return;          // Či sa v tele funkcie nachádza return
+    Symtable *symtable;           // Globálna tabuľka symbolov (vstavané a používateľské funkcie)
+    ScopeStack *stack;            // Zásobník rozsahov platnosti lokálnych premenných
+    DataType current_return_type; // Očakávaný návratový typ práve kontrolovanej funkcie
+    AstNode *program;             // Ukazovateľ na koreň AST programu (NODE_PROGRAM)
+    FuncState *func_states;       // Pole stavov kontroly pre jednotlivé funkcie
+    bool has_main;                // Či sa v programe nachádza funkcia @main
+    bool has_explicit_return;     // Či ma funkcia v hlavičke zapísaný návratovy typ
 } SemanticContext;
 
 // Inicializácia kontextu
@@ -52,10 +52,13 @@ SemanticError builtins(Symtable *table);
 // Kontrola typovej kompatibility
 bool semantic_typecheck(DataType target, DataType source);
 
+// Kontrola typu unárneho operátora a určenie výsledného typu výrazu
 SemanticError semantic_check_unary(AstOpType op, DataType operand, DataType *result);
 
+// Kontrola typov operandov binárneho operátora a určenie výsledného typu výrazu
 SemanticError semantic_check_binary(AstOpType op, DataType left, DataType right, DataType *result);
 
+// Hlavný vstupný bod sémantickej analýzy nad celým AST stromom
 SemanticError semantic_analyze(SemanticContext *ctx, AstNode *root);
 
 #endif

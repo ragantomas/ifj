@@ -22,7 +22,6 @@ SemanticError semantic_init(SemanticContext *ctx) {
     ctx->current_return_type = TYPE_UNKNOWN;
     ctx->has_main = false;
     ctx->has_explicit_return = false;
-    ctx->has_return = false;
     ctx->program = NULL;
     ctx->func_states = NULL;
 
@@ -358,6 +357,10 @@ SemanticError semantic_check_binary(AstOpType op, DataType left, DataType right,
             return SEM_ERR_TYPE;
         }
 
+    case OP_AND:
+    case OP_OR:
+        return SEM_ERR_TYPE;
+
     default:
         return ERR_INTERNAL;
     }
@@ -477,6 +480,7 @@ static SemanticError semantic_reg_func(SemanticContext *ctx, AstNode *program) {
     return SEM_OK;
 }
 
+// Vyhľadanie indexu funkcie v poli funkcií uzla NODE_PROGRAM podľa jej názvu
 static int semantic_find_func_index(AstNode *program, const char *name) {
     if (program == NULL || program->type != NODE_PROGRAM || name == NULL) {
         return -1;
@@ -496,6 +500,7 @@ static int semantic_find_func_index(AstNode *program, const char *name) {
 
 static SemanticError semantic_check_func(SemanticContext *ctx, int func_index);
 
+// Rekurzívna kontrola výrazu a určenie jeho výsledného typu do *result
 static SemanticError semantic_check_expr(SemanticContext *ctx, AstNode *expr, DataType *result) {
     if (ctx == NULL || expr == NULL || result == NULL) {
         return ERR_INTERNAL;
@@ -610,6 +615,8 @@ static SemanticError semantic_check_expr(SemanticContext *ctx, AstNode *expr, Da
 static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt, DataType *result_type,
                                          bool *always_returns);
 
+// Kontrola bloku príkazov s voliteľným otvorením nového lokálneho rozsahu platnosti
+// Do *result_type uloží typ posledného príkazu a do *always_returns či blok vždy končí returnom
 static SemanticError semantic_check_block(SemanticContext *ctx, AstNode *block,
                                           DataType *result_type, bool *always_returns,
                                           bool create_scope) {
@@ -653,6 +660,7 @@ static SemanticError semantic_check_block(SemanticContext *ctx, AstNode *block,
     return SEM_OK;
 }
 
+// Kontrola jedného príkazu (deklarácia, priradenie, if, while, return, výraz/volanie)
 static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt, DataType *result_type,
                                          bool *always_returns) {
     if (stmt == NULL || ctx == NULL || result_type == NULL || always_returns == NULL) {
@@ -827,7 +835,6 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt, Da
     }
 
     case NODE_RETURN: {
-        ctx->has_return = true;
 
         if (ctx->has_explicit_return == false) {
             return SEM_ERR_TYPE;
@@ -867,6 +874,8 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt, Da
     }
 }
 
+// Kontrola tela funkcie: vloženie parametrov do lokálneho scope, kontrola bloku a
+// overenie/odvodenie návratového typu
 static SemanticError semantic_check_func_body(SemanticContext *ctx, AstNode *func) {
     if (ctx == NULL || func == NULL || func->type != NODE_FUNC_DEF) {
         return ERR_INTERNAL;
@@ -884,7 +893,6 @@ static SemanticError semantic_check_func_body(SemanticContext *ctx, AstNode *fun
 
     ctx->current_return_type = func_item->data_type;
     ctx->has_explicit_return = func->data.FuncDef.return_type != AST_TYPE_UNKNOWN;
-    ctx->has_return = false;
 
     if (scopestack_push(ctx->stack, 431) == false) {
         return ERR_INTERNAL;
@@ -939,6 +947,8 @@ static SemanticError semantic_check_func_body(SemanticContext *ctx, AstNode *fun
     return SEM_OK;
 }
 
+// Kontrola funkcie podľa indexu
+// Pred spustením uloží kontext aktuálnej funkcie, aby sa dala bezpečne zavolať aj na vyžiadanie
 static SemanticError semantic_check_func(SemanticContext *ctx, int func_index) {
     if (ctx == NULL || ctx->program == NULL || ctx->func_states == NULL ||
         (func_index < 0 || func_index >= ctx->program->data.Program.func_count)) {
@@ -958,7 +968,6 @@ static SemanticError semantic_check_func(SemanticContext *ctx, int func_index) {
     ScopeStack *saved_stack = ctx->stack;
     DataType saved_ret_type = ctx->current_return_type;
     bool saved_exp_ret = ctx->has_explicit_return;
-    bool saved_has_ret = ctx->has_return;
 
     ScopeStack local_stack;
     scopestack_init(&local_stack);
@@ -971,7 +980,6 @@ static SemanticError semantic_check_func(SemanticContext *ctx, int func_index) {
     ctx->stack = saved_stack;
     ctx->current_return_type = saved_ret_type;
     ctx->has_explicit_return = saved_exp_ret;
-    ctx->has_return = saved_has_ret;
 
     if (err != SEM_OK) {
         return err;
@@ -981,6 +989,7 @@ static SemanticError semantic_check_func(SemanticContext *ctx, int func_index) {
     }
 }
 
+// 2. prechod AST: inicializácia stavov funkcií a spustenie kontroly tiel všetkých funkcií
 static SemanticError semantic_check_functions(SemanticContext *ctx, AstNode *program) {
     if (ctx == NULL || program == NULL || program->type != NODE_PROGRAM) {
         return ERR_INTERNAL;
@@ -1017,6 +1026,8 @@ static SemanticError semantic_check_functions(SemanticContext *ctx, AstNode *pro
     return SEM_OK;
 }
 
+// Spustenie celej dvojprechodovej sémantickej analýzy programu (registrácia hlavičiek + kontrola
+// tiel)
 SemanticError semantic_analyze(SemanticContext *ctx, AstNode *root) {
     if (ctx == NULL || root == NULL) {
         return ERR_INTERNAL;

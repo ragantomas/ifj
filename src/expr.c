@@ -46,10 +46,10 @@ static const PrecAction PREC_TABLE[P_TABLE_SIZE][P_TABLE_SIZE] = {
     {A_SHIFT, A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_SHIFT, A_SHIFT, A_REDUCE,
      A_REDUCE, A_SHIFT, A_REDUCE},
     /* rel    */
-    {A_SHIFT, A_SHIFT, A_REDUCE, A_REDUCE, A_REDUCE, A_REDUCE, A_SHIFT, A_SHIFT, A_REDUCE, A_REDUCE,
+    {A_SHIFT, A_SHIFT, A_ERR, A_REDUCE, A_REDUCE, A_REDUCE, A_SHIFT, A_SHIFT, A_REDUCE, A_REDUCE,
      A_SHIFT, A_REDUCE},
     /* == !=  */
-    {A_SHIFT, A_SHIFT, A_SHIFT, A_REDUCE, A_REDUCE, A_REDUCE, A_SHIFT, A_SHIFT, A_REDUCE, A_REDUCE,
+    {A_SHIFT, A_SHIFT, A_SHIFT, A_ERR, A_REDUCE, A_REDUCE, A_SHIFT, A_SHIFT, A_REDUCE, A_REDUCE,
      A_SHIFT, A_REDUCE},
     /* &&     */
     {A_SHIFT, A_SHIFT, A_SHIFT, A_SHIFT, A_REDUCE, A_REDUCE, A_SHIFT, A_SHIFT, A_REDUCE, A_REDUCE,
@@ -358,7 +358,8 @@ static bool reduce_handle(Parser *parser, PrecStack *stack) {
         result_node->data.UnaryOp.op = (rhs[0].tok_type == TOKEN_MINUS) ? OP_UNARY_MINUS : OP_NOT;
         result_node->data.UnaryOp.operand = rhs[1].node;
         rhs[1].node = NULL;
-    } else if (rhs_len == 2 && rhs[0].kind == ITEM_TERMINAL && rhs[0].symbol == P_LPAREN &&
+    } else if (rhs_len == 2 && rhs[0].kind == ITEM_TERMINAL &&
+               rhs[0].symbol == P_LPAREN && // pravidlo 3
                rhs[1].kind == ITEM_TERMINAL && rhs[1].symbol == P_RPAREN) {
         result_node = ast_create_node(NODE_LITERAL, rhs[0].line);
         if (!result_node) {
@@ -366,12 +367,14 @@ static bool reduce_handle(Parser *parser, PrecStack *stack) {
             return false;
         }
         result_node->data.Literal.type = AST_TYPE_UNIT;
-    } else if (rhs_len == 3 && rhs[0].kind == ITEM_TERMINAL && rhs[0].symbol == P_LPAREN &&
+    } else if (rhs_len == 3 && rhs[0].kind == ITEM_TERMINAL &&
+               rhs[0].symbol == P_LPAREN && // pravidlo 4
                rhs[1].kind == ITEM_NONTERM && rhs[2].kind == ITEM_TERMINAL &&
                rhs[2].symbol == P_RPAREN) {
         result_node = rhs[1].node;
         rhs[1].node = NULL;
-    } else if (rhs_len == 3 && rhs[0].kind == ITEM_NONTERM && rhs[1].kind == ITEM_TERMINAL &&
+    } else if (rhs_len == 3 && rhs[0].kind == ITEM_NONTERM &&
+               rhs[1].kind == ITEM_TERMINAL && // pravidlo 5
                rhs[2].kind == ITEM_NONTERM) {
         result_node = ast_create_node(NODE_BIN_OP, rhs[1].line);
         if (!result_node) {
@@ -383,7 +386,8 @@ static bool reduce_handle(Parser *parser, PrecStack *stack) {
         result_node->data.BinOp.right = rhs[2].node;
         rhs[0].node = NULL;
         rhs[2].node = NULL;
-    } else if (rhs_len >= 3 && rhs[0].kind == ITEM_TERMINAL && rhs[0].symbol == P_ID_LIT &&
+    } else if (rhs_len >= 3 && rhs[0].kind == ITEM_TERMINAL &&
+               rhs[0].symbol == P_ID_LIT && // pravidlo 6
                rhs[0].tok_type == TOKEN_IDENTIFIER && rhs[1].kind == ITEM_TERMINAL &&
                rhs[1].symbol == P_LPAREN && rhs[rhs_len - 1].kind == ITEM_TERMINAL &&
                rhs[rhs_len - 1].symbol == P_RPAREN) {
@@ -424,10 +428,13 @@ static bool reduce_handle(Parser *parser, PrecStack *stack) {
                     expect_arg = true;
                 }
             }
-            if (expect_arg) {
-                ast_free(result_node);
-                parser_error(parser, 2, "Nedostatek carka pred ')'");
-                return false;
+            if (expect_arg) { // ',' NEWLINE ')'
+                if (rhs[rhs_len - 1].line == rhs[rhs_len - 2].line) {
+                    ast_free(result_node);
+                    parser_error(parser, 2,
+                                 "Koncova carka neni povolena na stejnem radku jako ')'");
+                    return false;
+                }
             }
         }
     } else {
@@ -465,7 +472,7 @@ AstNode *parse_expr(Parser *parser) {
         return NULL;
     }
 
-    /* Na dno zasobniku vlozime zarazku '$' */
+    // Na dno zasobniku vlozime zarazku '$'
     StackItem bottom = {.kind = ITEM_TERMINAL,
                         .symbol = P_DOLLAR,
                         .tok_type = TOKEN_EOF,
@@ -474,7 +481,7 @@ AstNode *parse_expr(Parser *parser) {
     stack_push(&stack, bottom);
 
     int paren_depth = 0;
-    bool prev_was_expr = false; /* rozliseni binarniho '-' od unarniho '-u' */
+    bool prev_was_expr = false; // rozliseni binarniho '-' od unarniho '-u'
 
     while (parser->error_code == 0) {
         const StackItem *top_term = stack_top_terminal(&stack);
@@ -487,8 +494,14 @@ AstNode *parse_expr(Parser *parser) {
         PrecSymbol in_sym = token_to_prec_symbol(parser, prev_was_expr, paren_depth);
         PrecAction action = PREC_TABLE[top_term->symbol][in_sym];
 
+        // zakaz volani literalu jako funkce
+        if (top_term->symbol == P_ID_LIT && in_sym == P_LPAREN &&
+            top_term->tok_type != TOKEN_IDENTIFIER) {
+            action = A_ERR;
+        }
+
         if (action == A_ACCEPT) {
-            /* Na zasobniku musi byt prave '$ E' */
+            // Na zasobniku musi byt prave '$ E'
             if (stack.count == 2 && stack.items[1].kind == ITEM_NONTERM) {
                 AstNode *expr_root = stack.items[1].node;
                 stack.items[1].node = NULL;

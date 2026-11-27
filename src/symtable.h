@@ -12,11 +12,13 @@
 
 #include <stdbool.h>
 
-// Stav políčka v hash tabuľke, či je to funkcia alebo premenná, dátové typy jazyka IFJ26
+// Stav políčka v hash tabuľke (prázdne, obsadené, zmazané)
 typedef enum { STATE_EMPTY, STATE_OCCUPIED, STATE_DELETED } State;
 
+// Druh symbolu v tabuľke (premenná alebo funkcia)
 typedef enum { KIND_VARIABLE, KIND_FUNCTION } Kind;
 
+// Dátové typy jazyka IFJ26
 typedef enum {
     TYPE_INT,
     TYPE_DOUBLE,
@@ -29,10 +31,10 @@ typedef enum {
 
 // Štruktúra reprezentujúca jeden symbol v hash tabuľke
 typedef struct {
-    char *key;
-    State state;
-    Kind kind;
-    DataType data_type;
+    char *key;          // názov symbolu
+    State state;        // stav políčka pre otvorené adresovanie
+    Kind kind;          // Premenná/ funkcia
+    DataType data_type; // Typ premennej/ návratový typ funkcie
     bool is_editable;
     int parameter_count;
     DataType *parameter_types;

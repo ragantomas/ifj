@@ -1,0 +1,208 @@
+% Vložení do dokumentace: \input{scanner_automat}
+% Potřebné balíčky v preambuli:
+%   \usepackage{tikz}
+%   \usetikzlibrary{automata,positioning,arrows.meta,shapes.geometric}
+%   \newcommand{\kod}[1]{\texttt{\detokenize{#1}}}
+
+\tikzset{
+  ka/.style={->,>={Latex[length=2.2mm]},auto,initial text={},semithick,
+    every state/.style={ellipse,draw=black!80,fill=black!4,minimum height=7mm,
+      inner xsep=4pt,inner ysep=2pt,font=\footnotesize\sffamily\bfseries,align=center},
+    accepting/.style={double,double distance=1.1pt,fill=black!14},
+    lbl/.style={font=\scriptsize\sffamily,fill=white,inner sep=1pt,align=center}}
+}
+
+\subsection{Diagram konečného automatu}
+Automat je rozdělen na čtyři obrázky, všechny začínají ve stavu \texttt{Start}.
+Koncové stavy mají dvojitý obrys, hvězdička (\emph{ostatní~*}) označuje znak
+vrácený zpět na vstup a nenakreslený přechod znamená lexikální chybu (kód~1).
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[ka]
+  \node[state,initial] (Start) at (0,0) {Start};
+  \node[state,accepting] (Int) at (3.6,0) {Int};
+  \node[state] (IntUnd) at (3.6,-2.6) {IntUnd};
+  \node[state] (IntDot) at (7.4,0) {IntDot};
+  \node[state] (LeadDot) at (0,-4.2) {LeadDot};
+  \node[state,accepting] (Dot) at (3.6,-5.4) {Dot};
+  \node[state,accepting] (Frac) at (11.2,0) {Frac};
+  \node[state] (FracUnd) at (11.2,-2.6) {FracUnd};
+  \node[state] (Exp) at (7.4,3.2) {Exp};
+  \node[state] (ExpSign) at (11.2,5) {ExpSign};
+  \node[state,accepting] (ExpNum) at (15,3.2) {ExpNum};
+  \node[state] (ExpUnd) at (18.6,3.2) {ExpUnd};
+  \node[state,accepting] (Suffix) at (15,0) {Suffix};
+
+  \path
+    (Start) edge node[lbl] {0-9} (Int)
+    (Start) edge node[lbl] {\kod{.}} (LeadDot)
+    (Int) edge[loop above] node[lbl] {0-9} ()
+    (Int) edge[bend left=20] node[lbl] {\kod{_}} (IntUnd)
+    (IntUnd) edge[bend left=20] node[lbl] {0-9} (Int)
+    (Int) edge node[lbl] {\kod{.}} (IntDot)
+    (Int) edge[bend left=30] node[lbl] {\kod{e}, \kod{E}} (Exp)
+    (IntDot) edge node[lbl] {0-9} (Frac)
+    (LeadDot) edge[bend right=15] node[lbl,pos=0.5] {0-9} (Frac)
+    (LeadDot) edge node[lbl] {ostatní *} (Dot)
+    (Frac) edge[loop above] node[lbl] {0-9} ()
+    (Frac) edge[bend left=20] node[lbl] {\kod{_}} (FracUnd)
+    (FracUnd) edge[bend left=20] node[lbl] {0-9} (Frac)
+    (Frac) edge[bend left=15] node[lbl] {\kod{e}, \kod{E}} (Exp)
+    (Frac) edge node[lbl] {\kod{d}, \kod{D}} (Suffix)
+    (Exp) edge node[lbl] {\kod{+}, \kod{-}} (ExpSign)
+    (Exp) edge node[lbl] {0-9} (ExpNum)
+    (ExpSign) edge node[lbl] {0-9} (ExpNum)
+    (ExpNum) edge[loop above] node[lbl] {0-9} ()
+    (ExpNum) edge[bend left=20] node[lbl] {\kod{_}} (ExpUnd)
+    (ExpUnd) edge[bend left=20] node[lbl] {0-9} (ExpNum)
+    (ExpNum) edge node[lbl] {\kod{d}, \kod{D}} (Suffix);
+\end{tikzpicture}}
+\caption{Automat scanneru (1/4): čísla a tečka.}
+\label{fig:ka-cisla}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.95\textwidth}{!}{%
+\begin{tikzpicture}[ka]
+  \node[state,initial] (Start) at (0,-4) {Start};
+
+  % identifikátory a anotace
+  \node[state,accepting] (Under) at (1,9.5) {Under};
+  \node[state,accepting] (Ident) at (5,6.5) {Ident};
+  \node[state] (AtMark) at (9,10) {AtMark};
+  \node[state,accepting] (At) at (14,10) {At};
+
+  % jednořádkové řetězce
+  \node[state] (Quote1) at (5,-1) {Quote1};
+  \node[state] (InStr) at (10,1.5) {InStr};
+  \node[state] (Esc) at (10,4.5) {Esc};
+  \node[state,accepting] (StrDone) at (15,1.5) {StrDone};
+
+  % prázdný a víceřádkový řetězec
+  \node[state] (Quote2) at (5,-5) {Quote2};
+  \node[state,accepting] (EmptyStr) at (10,-5) {EmptyStr};
+  \node[state] (InMulti) at (5,-8.5) {InMulti};
+  \node[state] (MQ1) at (10,-8.5) {MQ1};
+  \node[state] (MQ2) at (15,-8.5) {MQ2};
+  \node[state,accepting] (MultiDone) at (15,-5) {MultiDone};
+
+  \path
+    (Start) edge node[lbl,pos=0.55] {a-z, A-Z} (Ident)
+    (Start) edge node[lbl,pos=0.6] {\kod{_}} (Under)
+    (Under) edge node[lbl] {a-z, A-Z,\\0-9, \kod{_}} (Ident)
+    (Ident) edge[loop right] node[lbl] {a-z, A-Z, 0-9, \kod{_}} ()
+    (Start) edge node[lbl,pos=0.75] {\kod{@}} (AtMark)
+    (AtMark) edge node[lbl] {\kod{m} *} (At)
+    (Start) edge node[lbl] {\kod{"}} (Quote1)
+    (Quote1) edge node[lbl] {jiný znak} (InStr)
+    (Quote1) edge[bend left=18] node[lbl] {\texttt{\textbackslash}} (Esc)
+    (InStr) edge[loop right] node[lbl] {jiný znak} ()
+    (InStr) edge[bend left=20] node[lbl] {\texttt{\textbackslash}} (Esc)
+    (Esc) edge[bend left=20] node[lbl] {\texttt{\textbackslash}, \kod{"},\\\kod{n}, \kod{r}, \kod{t}} (InStr)
+    (InStr) edge node[lbl] {\kod{"}} (StrDone)
+    (Quote1) edge node[lbl] {\kod{"}} (Quote2)
+    (Quote2) edge node[lbl] {ostatní *} (EmptyStr)
+    (Quote2) edge node[lbl] {\kod{"}} (InMulti)
+    (InMulti) edge[loop left] node[lbl] {jiný znak} ()
+    (InMulti) edge node[lbl] {\kod{"}} (MQ1)
+    (MQ1) edge node[lbl] {\kod{"}} (MQ2)
+    (MQ1) edge[bend left=35] node[lbl] {ostatní *} (InMulti)
+    (MQ2) edge node[lbl] {\kod{"}} (MultiDone)
+    (MQ2) edge[bend left=30] node[lbl] {ostatní *} (InMulti);
+\end{tikzpicture}}
+\caption{Automat scanneru (2/4): identifikátory, anotace a řetězce. \emph{Jiný znak} je libovolný znak bez vlastního přechodu.}
+\label{fig:ka-retezce}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.8\textwidth}{!}{%
+\begin{tikzpicture}[ka]
+  \node[state,initial] (Start) at (0,0) {Start};
+  \node[state,accepting] (EndOfFile) at (6,6) {EndOfFile};
+  \node[state,accepting] (EndOfLine) at (12,6) {EndOfLine};
+  \node[state] (Slash) at (6,-1) {Slash};
+  \node[state,accepting] (Div) at (6,2) {Div};
+  \node[state] (LineComment) at (12,0) {LineComment};
+  \node[state] (BlockComment) at (12,-4.5) {BlockComment};
+
+  \path
+    (Start) edge[loop above] node[lbl] {mezera, \kod{\t}, \kod{\r}} ()
+    (Start) edge node[lbl] {EOF} (EndOfFile)
+    (Start) edge node[lbl,pos=0.6] {LF} (EndOfLine)
+    (Start) edge node[lbl] {\kod{/}} (Slash)
+    (Slash) edge node[lbl] {ostatní *} (Div)
+    (Slash) edge node[lbl] {\kod{/}} (LineComment)
+    (LineComment) edge[loop right] node[lbl] {jiný znak} ()
+    (LineComment) edge node[lbl] {LF} (EndOfLine)
+    (Slash) edge node[lbl] {\kod{*}} (BlockComment)
+    (BlockComment) edge[loop right] node[lbl] {jiný znak,\\\kod{/*} (hloubka +1),\\\kod{*/} (hloubka $-1$, $>0$)} ()
+    (BlockComment) edge[bend left=35] node[lbl] {\kod{*/} (hloubka 0)} (Start);
+\end{tikzpicture}}
+\caption{Automat scanneru (3/4): bílé znaky, konec řádku a souboru
+a komentáře.}
+\label{fig:ka-komentare}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.6\textwidth}{!}{%
+\begin{tikzpicture}[ka]
+  \node[state,initial] (Start) at (0,-7) {Start};
+
+  \node[state,accepting] (Plus) at (7,0) {Plus};
+  \node[state,accepting] (PlusPlus) at (13,0) {PlusPlus};
+  \node[state,accepting] (Assign) at (7,-2.2) {Assign};
+  \node[state,accepting] (Eq) at (13,-1.6) {Eq};
+  \node[state,accepting] (Arrow) at (13,-2.8) {Arrow};
+  \node[state,accepting] (Not) at (7,-4.4) {Not};
+  \node[state,accepting] (NotEq) at (13,-4.4) {NotEq};
+  \node[state,accepting] (Less) at (7,-6.6) {Less};
+  \node[state,accepting] (LessEq) at (13,-6) {LessEq};
+  \node[state,accepting] (LeftArrow) at (13,-7.2) {LeftArrow};
+  \node[state,accepting] (Greater) at (7,-8.8) {Greater};
+  \node[state,accepting] (GreaterEq) at (13,-8.8) {GreaterEq};
+  \node[state] (Amp) at (7,-11) {Amp};
+  \node[state,accepting] (And) at (13,-11) {And};
+  \node[state,accepting] (Pipe) at (7,-13.2) {Pipe};
+  \node[state,accepting] (Or) at (13,-13.2) {Or};
+  \node[state,accepting] (Single) at (7,-15.4) {SingleChar};
+
+  \path
+    (Start) edge node[lbl,pos=0.7] {\kod{+}} (Plus)
+    (Plus) edge node[lbl] {\kod{+}} (PlusPlus)
+    (Start) edge node[lbl,pos=0.7] {\kod{=}} (Assign)
+    (Assign) edge node[lbl] {\kod{=}} (Eq)
+    (Assign) edge node[lbl] {\kod{>}} (Arrow)
+    (Start) edge node[lbl,pos=0.7] {\kod{!}} (Not)
+    (Not) edge node[lbl] {\kod{=}} (NotEq)
+    (Start) edge node[lbl,pos=0.7] {\kod{<}} (Less)
+    (Less) edge node[lbl] {\kod{=}} (LessEq)
+    (Less) edge node[lbl] {\kod{-}} (LeftArrow)
+    (Start) edge node[lbl,pos=0.7] {\kod{>}} (Greater)
+    (Greater) edge node[lbl] {\kod{=}} (GreaterEq)
+    (Start) edge node[lbl,pos=0.7] {\kod{&}} (Amp)
+    (Amp) edge node[lbl] {\kod{&}} (And)
+    (Start) edge node[lbl,pos=0.7] {\kod{|}} (Pipe)
+    (Pipe) edge node[lbl] {\kod{|}} (Or)
+    (Start) edge node[lbl,pos=0.55,below] {\kod{- * : , ; ( ) [ ]}} (Single);
+\end{tikzpicture}}
+\caption{Automat scanneru (4/4): operátory a interpunkce. Stav \texttt{SingleChar} zastupuje znaky \kod{- * : , ; ( ) [ ]}.}
+\label{fig:ka-operatory}
+\end{figure}
+
+\subsection{Odchylky od konečného automatu}
+\begin{itemize}
+  \item \kod{TOKEN_INDENT} a \kod{TOKEN_DEDENT} nejsou v diagramu, scanner je
+        určuje pomocí zásobníku odsazení.
+  \item Uvnitř závorek se nevrací \kod{TOKEN_NEWLINE}, což řídí čítač
+        \kod{paren_depth}.
+  \item Hloubka vnořených blokových komentářů se počítá ve stavu \texttt{BlockComment}.
+  \item Zákaz nuly na začátku celého čísla a zákaz písmene za číslem se
+        kontrolují až po přečtení literálu.
+  \item Klíčová slova nemají vlastní stavy, lexém ze stavu \texttt{Ident}
+        se porovnává funkcí \kod{strcmp}.
+\end{itemize}

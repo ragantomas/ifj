@@ -1,0 +1,87 @@
+\documentclass[a4paper, 11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[czech]{babel}
+\usepackage{graphicx}
+\usepackage[left=2cm, text={17cm, 24cm}, top=2cm, bottom=3cm]{geometry}
+\usepackage[unicode, hidelinks]{hyperref}
+
+% packages
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{automata,positioning,arrows.meta}
+\usepackage{booktabs}
+\usepackage{rotating}
+\usepackage{longtable}
+\newcommand{\kod}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\bs}{\texttt{\textbackslash}}
+
+% <bruh>
+\newcommand{\nterm}[1]{\ensuremath{<\text{#1}>}}
+\newcommand{\term}[1]{\texttt{#1}}
+
+\title{        
+    \includegraphics[scale=0.10,keepaspectratio]{logo_cz.png} \\
+    \vspace{2em}
+    \large
+    FORMÁLNI JAZYKY A ALGORITMY\\
+    2026/2027\\
+    \vspace{1em}
+    Dokumentace projektu\\
+    Varianta TRP-IZP\\
+    \vspace{1em}
+}
+\author{
+\textbf{Tomáš Ragan}\\
+    xragant00 (281685)
+    \\
+    \\
+    Tomáš Procházka\\
+    xprocht00 (281931)
+    \\
+    \\
+    Maxim Lazarev\\
+    xlazarm00 (281984)
+    \\
+    \\
+    Mariia Naumenko\\
+    xnaumem00 (262397)
+    \\
+    \\
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+    \url{https://github.com/ragantomas/ifj}
+    \vspace{1cm}
+
+    \textbf{Rozdělení bodů:}\\
+    Tomáš Ragan: 25\,\%\\
+    Tomáš Procházka: 25\,\%\\
+    Maxim Lazarev: 25\,\%\\
+    Mariia Naumenko: 25\,\%
+    \vspace{1cm}
+
+    \textbf{Rozšíření:}
+    Žádná
+\end{center}
+
+\newpage
+\tableofcontents
+
+\newpage
+
+\input{obecne} \newpage
+\input{datovetoky} \newpage
+\input{lexer} \newpage
+\input{scanner_automat} \newpage
+\input{syntaktika} \newpage
+\input{semantika} \newpage
+\input{codegen} \newpage
+\input{zdroje} \newpage
+
+
+\end{document}

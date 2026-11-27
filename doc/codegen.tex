@@ -1,4 +1,5 @@
-\section{Generace kódů}
+\section{Generování kódů}
+
 \subsection{Struktura modulu}
 
 Generátor je založen na struktuře Codegen, která uchovává výstupní proudy, čítače a aktuální kontext generování.
@@ -29,4 +30,3 @@ Dočasné proměnné jsou vytvářeny pomocí codegen\_new\_temp() a jejich dekl
 Překlad funkcí zajišťují funkce codegen\_func\_def() a codegen\_func\_call(). Po definování funkce se vygeneruje její návěští, rámec, parametry a tělo.
 Parametry jsou předávány prostřednictvím pozic v lokálním rámci, například LF@\%1 a LF@\%2, a následně jsou zpracovány funkcí codegen\_param().Při volání se argumenty připraví uvnitř funkce a poté se provede instrukce CALL. Návratová hodnota se předává přes proměnnou
 LF@\%retval
-

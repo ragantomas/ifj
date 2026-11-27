@@ -9,6 +9,13 @@
 
 % packages
 \usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{automata,positioning,arrows.meta}
+\usepackage{booktabs}
+\usepackage{rotating}
+\usepackage{longtable}
+\newcommand{\kod}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\bs}{\texttt{\textbackslash}}
 
 % <bruh>
 \newcommand{\nterm}[1]{\ensuremath{<\text{#1}>}}
@@ -68,10 +75,13 @@
 \newpage
 
 \input{obecne} \newpage
+\input{datovetoky} \newpage
 \input{lexer} \newpage
+\input{scanner_automat} \newpage
 \input{syntaktika} \newpage
 \input{semantika} \newpage
 \input{codegen} \newpage
+\input{zdroje} \newpage
 
 
 \end{document}

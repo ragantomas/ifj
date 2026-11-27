@@ -1,0 +1,15 @@
+\section{Rozdělení práce, spolupráce, využití AI}
+
+\subsection{Rozdělení práce}
+Tomáš Ragan: vedení týmu, implementace tabulky symbolů a sémantické analýzy \\ 
+Tomáš Procházka: implementace syntaktické analýzy a abstraktního syntaktického stromu \\
+Maxim Lazarev: implementace codegenu, provádění testů \\
+Mariia Naumenko: implementace scanneru
+
+\subsection{Spolupráce, code review, testování, formátování}
+Komunikovali jsme spolu přes Discord, kde jsme měli i pravidelné hovory. Na verzování jsme využívali GitHub, kde každá část měla svou příslušnou větev. Pro jednotlivé větvy pak byly vytvořeny pull requesty, které procházely automatickými testy na přeložení programu a formátování. Pull requesty byly následně pečlivě zkontrolovány minimálně jedním dalším členem týmu.
+Na testování jsme využívali sadu různých end-to-end testovacích skriptů, které testovaly všechny části programu na serveru Merlin. Následně před finálním odevzdáním jsme využili skript \texttt{is\_it\_ok.sh}.
+Na formátování jsme použili styl \texttt{LLVM}, tabulátory byly zakázány a maximální délka řádků byla 100 znaků.
+
+\subsection{Využití AI}
+V našem projektu jsme AI používali primárně k dovysvětlení určitých věcí a nejasností ohledně projektu a specifikace. Modely byly použity taktéž při vytvoření komplexních testovacích skriptů určených k prověření funkcionality samotného projektu. Zřídka byly použity i při návrhu na refaktorizaci určitých funkcí u některých modulů i při samotné refaktorizaci některých částí. Primárně jsme využívali modely Gemini a Claude. Při práci s AI modely jsme narazili na pár problémů, zejména při testování, kde jsme museli následně manuálně ověřit očekávané návratové kódy vůči specifikaci. Dost často se nám i stávalo, že si konkrétní modely začaly vymýšlet nesmysly (halucinovat), takže všechny části jsme museli důkladně kontrolovat a ověřovat.

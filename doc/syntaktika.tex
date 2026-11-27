@@ -1,0 +1,114 @@
+\section{Syntaktická část}
+Syntaktická analýza překladače jazyka IFJ26 je rozdělena do dvou spolupracujících částí, které během průchodu generují abstraktní syntaktický strom (\texttt{AST}):
+\begin{itemize}
+    \item \textbf{Analýza všeho krom výrazů \texttt{(parser.c/.h)}}: implementována metodou rekurzivního sestupu podle LL gramatiky
+    \item \textbf{Analýza výrazů \texttt{(expr.c/.h)}}: implementována metodou precedenční syntaktické analýzy zdola nahoru za pomoci zásobníku a precedenční 2D tabulky
+\end{itemize}
+Stav analýzy je uchováván ve struktuře \texttt{Parser}, která udržuje aktuální token a jednotokenovou paměť pro náhled dopředu (\texttt{parser\_peek}). Chybové hlášení řeší funkce \texttt{parser\_error}, která vypisuje řádek, obsah tokenu a chybovou hlášku.
+
+\subsection{LL Gramatika jazyka IFJ26}
+Navržená gramatika odpovídá LL(1) s výjimkou tří konfliktů v pravidlech 6, 18 a 20, které analyzátor řeší pohledem na následující token (\texttt{parser\_peek}):
+\begin{enumerate}
+    \item \textbf{Pravidlo 6:} Po načtení čárky analyzátor kontroluje, zda bezprostředně následuje uzavírací závorka na novém řádku, nebo další parametr funkce.
+    \item \textbf{Pravidlo 18:} Po klíčovém slově \term{return} analyzátor ověří, zda aktuální token patří do množiny \{ \term{NEWLINE}, \term{EOF}, \term{DEDENT}, \term{;}\}. Pokud ano, aplikuje prázdný návrat z funkce, v opačném případě parsuje výraz.
+    \item \textbf{Pravidlo 20:} Konflikt \nterm{expr} a \term{id} \term{=} \nterm{expr} je řešen tak, že pokud následujícím tokenem je operátor přiřazení \term{=}, parsuje se přiřazení, jinak výraz nebo volání funkce.
+\end{enumerate}
+
+% LL gramatika - hnusna ja vim
+\begin{align*}
+1.\ & \nterm{program} & :: & \term{import}\ \term{id("ifj26")}\ \term{.}\ \term{*}\ \term{NEWLINE}\ \nterm{func\_list}\ \term{EOF}\\
+2.\ & \nterm{func\_list} & :: &\nterm{func\_def}\ \nterm{func\_list}\ \mid \varepsilon \\
+3.\ & \nterm{func\_def} & :: &\nterm{func\_main}\ \term{def}\ \term{id}\ \term{(}\ \nterm{params}\ \term{)}\ \nterm{return\_type}\ \term{=}\ \nterm{func\_body} \\
+4.\ & \nterm{func\_main} & :: &\term{@}\ \term{id("main")}\ \mid \varepsilon \\
+5. \ & \nterm{params} & :: &\nterm{param}\ \nterm{params\_c}\ \mid \varepsilon \\
+6. \ & \nterm{params\_c} & :: &\term{,}\ \nterm{param}\ \nterm{params\_c}\ \mid \ \term{,}\ \mid \varepsilon \\
+7.\ & \nterm{param} & :: &\term{id}\ \term{:} \nterm{type} \\
+8.\ & \nterm{type} & ::  &\term{Int}\ \mid \ \term{Double}\ \mid \ \term{String}\ \mid \ \term{Unit}\ \mid \ \term{Boolean} \\
+9.\ & \nterm{return\_type} & :: &\term{:}\ \nterm{type}\ \mid \varepsilon \\
+10.\ & \nterm{func\_body} & ::  &\term{NEWLINE}\ \nterm{block}\ \mid \ \nterm{expr}\ \nterm{stmt\_end} \\
+11.\ & \nterm{block} & ::  &\term{INDENT}\ \nterm{stmt}\ \nterm{stmt\_list}\ \term{DEDENT} \\
+12.\ & \nterm{stmt\_list} & :: &\nterm{stmt}\ \nterm{stmt\_list}\ \mid \ \varepsilon \\
+13.\ & \nterm{stmt} & :: &\nterm{var\_decl}\ \mid \ \nterm{if\_stmt}\ \mid \ \nterm{while\_stmt}\ \mid \ \nterm{return\_stmt}\ \mid \ \nterm{expr\_stmt} \\
+14.\ & \nterm{var\_decl} & ::  &\nterm{mutability}\ \term{id}\ \nterm{return\_type}\ \term{=}\ \nterm{expr}\ \nterm{stmt\_end} \\
+15.\ & \nterm{mutability} & :: &\term{var}\ \mid \ \term{val} \\
+16.\ & \nterm{if\_stmt} & ::  &\term{if}\ \nterm{expr}\ \term{then}\ \term{NEWLINE}\ \nterm{block}\ \term{else}\ \term{NEWLINE}\ \nterm{block} \\
+17.\ & \nterm{while\_stmt} & ::  &\term{while}\ \nterm{expr}\ \term{do}\ \term{NEWLINE}\ \nterm{block} \\
+18.\ & \nterm{return\_stmt} & ::  &\term{return}\ \nterm{expr}\ \nterm{stmt\_end} \mid \ \term{return}\ \nterm{stmt\_end} \\
+19.\ & \nterm{stmt\_end} & ::  &\term{NEWLINE}\ \mid \ \term{;}\ \mid \ \varepsilon \\ 
+20.\ & \nterm{expr\_stmt} & ::  &\nterm{expr}\ \nterm{stmt\_end}\ \mid \ \term{id}\ \term{=}\ \nterm{expr}\ \nterm{stmt\_end}
+\end{align*}
+
+% tabulka
+\begin{table}[ht]
+    \centering
+    \scriptsize
+    \setlength{\tabcolsep}{4.5pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{|l|*{21}{c|}}
+        \hline
+        \textbf{Neterminál} & \rotatebox{90}{\term{import}} & \rotatebox{90}{\term{@}} & \rotatebox{90}{\term{def}} & \rotatebox{90}{\term{id}} & \rotatebox{90}{\term{(}} & \rotatebox{90}{\term{)}} & \rotatebox{90}{\term{,}} & \rotatebox{90}{\term{:}} & \rotatebox{90}{\term{;}}  & \rotatebox{90}{\term{=}} & \rotatebox{90}{\term{TYPE}} & \rotatebox{90}{\term{val}} & \rotatebox{90}{\term{var}} & \rotatebox{90}{\term{if}} & \rotatebox{90}{\term{while}} & \rotatebox{90}{\term{return}} & \rotatebox{90}{\term{expr}} & \rotatebox{90}{\term{NEWLINE}} & \rotatebox{90}{\term{INDENT}} & \rotatebox{90}{\term{DEDENT}} & \rotatebox{90}{\term{EOF}} \\
+        \hline
+        \nterm{program} & 1 & & & & & & & & & & & & & & & & & & & & \\ \hline
+        \nterm{func\_list} & & 2a&2a & & & & & & & & & & & & & & & & & &2b \\ \hline
+        \nterm{func\_def} & & 3&3& & & & & & & & & & & & & & & & & & \\ \hline
+        \nterm{func\_main} & & 4a&4b & & & & & & & & & & & & & & & & & & \\ \hline
+        \nterm{params} & & & &5a & &5b & & & & & & & & & & & & & & & \\ \hline
+        \nterm{params\_c} & & & & & &6c &6a,6b & & & & & & & & & & & & & & \\ \hline
+        \nterm{param} & & & &7 & & & & & & & & & & & & & & & & & \\ \hline
+        \nterm{type} & & & & & & & & & & &8 & & & & & & & & & & \\ \hline
+        \nterm{return\_type} & & & & & & & &9a & &9b & & & & & & & & & & & \\ \hline
+        \nterm{func\_body} & & & &10b & & & & & & & & & & & & &10b &10a & & & \\ \hline
+        \nterm{block} & & & & & & & & & & & & & & & & & & &11 & & \\ \hline
+        \nterm{stmt\_list} & & & &12a & & & & & & & &12a &12a &12a &12a &12a &12a & & &12b & \\ \hline
+        \nterm{stmt} & & & &13e & & & & & & & &13a &13a &13b &13c &13d &13e & & & & \\ \hline
+        \nterm{var\_decl} & & & & & & & & & & & &14 &14 & & & & & & & & \\ \hline
+        \nterm{mutability} & & & & & & & & & & & &15b &15a & & & & & & & & \\ \hline
+        \nterm{if\_stmt} & & & & & & & & & & & & & & 16 & & & & & & & \\ \hline
+        \nterm{while\_stmt} & & & & & & & & & & & & & & &17 & & & & & & \\ \hline
+        \nterm{return\_stmt} & & & & & & & & & & & & & & & &18a,18b & & & & & \\ \hline
+        \nterm{stmt\_end} & & & & 19c& & & & &19b & & &19c &19c &19c &19c &19c &19c &19a & &19c &19c \\ \hline
+        \nterm{expr\_stmt} & & & & 20a,20b & & & & & & & & & & & & &20a & & & & \\ \hline
+    \end{tabular}
+    \caption{LL tabulka syntaktického analyzátoru ( \term{TYPE} = \term{Int, Double, String, Unit, Boolean}; \term{expr} = začátky výrazu mimo \term{id})}
+    \label{LL-tabulka}
+\end{table}
+
+\subsection{Precedenční analýza}
+Výrazy a volání funkcí jsou zpracovány v modulu \term{expr.c}.
+
+\begin{table}
+    \centering
+    \scriptsize
+    \setlength{\tabcolsep}{4.5pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{|c|*{12}{c|}}
+    \hline
+        \textbf{Zásobník\textbackslash Vstup} & \term{* /}& \term{+ -} & \term{rel} & \term{== !=} & \term{\&\&} & \term{\textbar \textbar} & \term{-u !} & \term{(} & \term{)} & \term{,} & \term{i} & \term{\$} \\
+        \hline
+        \term{* /} & $>$ & $>$ & $>$ & $>$ & $>$ & $>$ & $<$ & $<$ & $>$ & $>$ & $<$ & $>$ \\ \hline
+        \term{+ -} & $<$ & $>$ & $>$ & $>$ & $>$ & $>$ & $<$ & $<$ & $>$ & $>$ & $<$ & $>$ \\ \hline
+        \term{rel} & $<$ & $<$ & $ $ & $>$ & $>$ & $>$ & $<$ & $<$ & $>$ & $>$ & $<$ & $>$ \\ \hline
+        \term{== !=} & $<$ & $<$ & $<$ & $ $ & $>$ & $>$ & $<$ & $<$ & $>$ & $>$ & $<$ & $>$ \\ \hline
+        \term{\&\&} & $<$ & $<$ & $<$ & $<$ & $>$ & $>$ & $<$ & $<$ & $>$ & $>$ & $<$ & $>$ \\ \hline
+        \term{\textbar \textbar} & $<$ & $<$ & $<$ & $<$ & $<$ & $>$ & $<$ & $<$ & $>$ & $>$ & $<$ & $>$ \\ \hline
+        \term{-u !} & $>$ & $>$ & $>$ & $>$ & $>$ & $>$ & $<$ & $<$ & $>$ & $>$ & $<$ & $>$ \\ \hline
+        \term{(} & $<$ & $<$ & $<$ & $<$ & $<$ & $<$ & $<$ & $<$ & $=$ & $=$ & $<$ & $ $ \\ \hline
+        \term{)} & $>$ & $>$ & $>$ & $>$ & $>$ & $>$ & $ $ & $ $ & $>$ & $>$ & $ $ & $>$ \\ \hline
+        \term{,} & $<$ & $<$ & $<$ & $<$ & $<$ & $<$ & $<$ & $<$ & $=$ & $=$ & $<$ & $ $ \\ \hline
+        \term{i} & $>$ & $>$ & $>$ & $>$ & $>$ & $>$ & $ $ & $=$ & $>$ & $>$ & $ $ & $>$ \\ \hline
+        \term{\$} & $<$ & $<$ & $<$ & $<$ & $<$ & $<$ & $<$ & $<$ & $ $ & $ $ & $<$ & \textbf{OK} \\ \hline
+    \end{tabular}
+    \caption{Precedenční tabulka výrazů ( \term{rel} = \term{<}, \term{>}, \term{<=}, \term{>=}; prázdné buňky značí syntaktickou chybu)}
+    \label{precedenc}
+\end{table}
+Při redukci handle ze zásobníku se uplatňují následující pravidla pro konstrukci uzlů abstraktního syntaktického stromu (AST):
+\begin{align*}
+1.\ & E \rightarrow \term{i} && \text{(identifikátor nebo literál)} \\
+2.\ & E \rightarrow \term{-u}\ E \mid \term{!}\ E && \text{(unární negace a logická negace)} \\
+3.\ & E \rightarrow \term{(}\ \term{)} && \text{(hodnota typu \term{Unit})} \\
+4.\ & E \rightarrow \term{(}\ E\ \term{)} && \text{(uzávorkovaný podvýraz)} \\
+5.\ & E \rightarrow E \odot E && \text{(binární operace: \term{*, /, +, -, <, <=, >, >=, ==, !=, \&\&, \textbar \textbar})} \\
+6.\ & E \rightarrow \term{id}\ \term{(}\ \term{)} \mid \term{id}\ \term{(}\ E\ \{\term{,}\ E\}\ [\term{,}\ \term{NEWLINE}]\ \term{)} && \text{(volání funkce s podporou víceřádkové koncové čárky)}
+\end{align*}
+\subsection{Abstraktní syntaktický strom}
+Během syntaktické analýzy budují moduly \texttt{parser.c} a \texttt{expr.c} stromovou reprezentaci programu v podobě abstraktního syntaktického stromu (\texttt{AST}), jehož datové struktury a pomocné operace definuje modul \texttt{ast.c} a \texttt{ast.h}. Každý uzel nese informaci o svém typu (\texttt{NodeDataType}) a čísle řádku ve zdrojovém kódu pro sémantickou analýzu a chybové hlášení. 

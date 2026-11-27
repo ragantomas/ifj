@@ -276,6 +276,9 @@ SemanticError semantic_check_unary(AstOpType op, DataType operand, DataType *res
 }
 
 // Kontrola typu operandov pre binárny operátor + určenie výsledneho typu výrazu
+// AI refaktorizácia (Google Gemini): zjednodušenie vetvenia a zoskupenie operátorov.
+// Prompt: "Navrhni refaktorizáciu funkcie semantic_check_binary v C tak, aby sa zoskupili
+// operátory s rovnakými typovými pravidlami a kód bol prehľadnejší bez zmeny správania."
 SemanticError semantic_check_binary(AstOpType op, DataType left, DataType right, DataType *result) {
     if (result == NULL) {
         return ERR_INTERNAL;
@@ -617,6 +620,10 @@ static SemanticError semantic_check_stmt(SemanticContext *ctx, AstNode *stmt, Da
 
 // Kontrola bloku príkazov s voliteľným otvorením nového lokálneho rozsahu platnosti
 // Do *result_type uloží typ posledného príkazu a do *always_returns či blok vždy končí returnom
+// AI refaktorizácia (Google Gemini): zjednotenie uvoľnenia scope pri chybe a pridanie
+// prepínača create_scope.
+// Prompt: "Pomôž mi refaktorizovať semantic_check_block tak, aby bezpečne uvoľňoval lokálny
+// scope pri predčasnom návrate chyby a podporoval voliteľné vytvorenie nového rozsahu."
 static SemanticError semantic_check_block(SemanticContext *ctx, AstNode *block,
                                           DataType *result_type, bool *always_returns,
                                           bool create_scope) {
@@ -949,6 +956,10 @@ static SemanticError semantic_check_func_body(SemanticContext *ctx, AstNode *fun
 
 // Kontrola funkcie podľa indexu
 // Pred spustením uloží kontext aktuálnej funkcie, aby sa dala bezpečne zavolať aj na vyžiadanie
+// AI refaktorizácia (Google Gemini): uloženie a obnova kontextu SemanticContext pri
+// rekurzívnom odvodzovaní typu funkcie na vyžiadanie.
+// Prompt: "Refaktorizuj funkciu semantic_check_func tak, aby bezpečne uložila a obnovila
+// ScopeStack a kontext návratového typu pri kontrole inej funkcie na vyžiadanie."
 static SemanticError semantic_check_func(SemanticContext *ctx, int func_index) {
     if (ctx == NULL || ctx->program == NULL || ctx->func_states == NULL ||
         (func_index < 0 || func_index >= ctx->program->data.Program.func_count)) {

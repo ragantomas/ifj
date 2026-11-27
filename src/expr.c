@@ -326,6 +326,10 @@ static AstNode *create_operand_node(Parser *parser) {
     }
 }
 
+// AI refaktorizace (Google Gemini): bezpečné předání vlastnictví podstromů ze zásobníku
+// do uzlů AST při redukci handle a uvolnění zbytkových uzlů při chybě.
+// Prompt: "Refaktorizuj funkci reduce_handle tak, aby bezpečně uložila data do AST
+// a korektně uvolnila alokované uzly při chybě."
 static bool reduce_handle(Parser *parser, PrecStack *stack) {
     size_t handle_pos = stack->count;
     for (size_t i = stack->count; i > 0; i--) {

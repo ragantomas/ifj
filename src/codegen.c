@@ -15,57 +15,107 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CODEGEN_BUFFER_SIZE 1024
-#define CODEGEN_TEMP_SIZE 64
+#define CODEGEN_BUFFER_SIZE 2048
+#define CODEGEN_TEMP_SIZE 256
 
 // Rekurzivně zpracuje výraz AST a vrátí operand IFJcode26 v bufferu.
 static bool codegen_expression(Codegen *gen, AstNode *node, char *result, size_t result_size);
+
 // Převádí literál AST na operand IFJcode26 (int, float, bool nebo string).
 static bool codegen_literal(Codegen *gen, AstNode *node, char *result, size_t result_size);
+
 // Vygeneruje unární minus pomocí SUB a dočasné proměnné.
 static bool codegen_unary(Codegen *gen, AstNode *node, char *result, size_t result_size);
+
 // Vygeneruje binární operaci; pro operátory vyžadující negaci přidá NOT.
 static bool codegen_binary(Codegen *gen, AstNode *node, char *result, size_t result_size);
+
 // Projde příkazy bloku AST v jejich pořadí.
 static bool codegen_block(Codegen *gen, AstNode *node);
+
 // Rozhodne podle typu uzlu AST, jaký generátor příkazu zavolat.
 static bool codegen_statement(Codegen *gen, AstNode *node);
+
 // Vygeneruje podmínku IF, větev then a případnou větev else.
 static bool codegen_if(Codegen *gen, AstNode *node);
+
 // Vygeneruje cyklus WHILE pomocí návěští a podmíněného skoku.
 static bool codegen_while(Codegen *gen, AstNode *node);
+
 // Zkopíruje obsah jednoho souborového proudu do druhého.
 static bool copy_stream(FILE *src, FILE *dest);
+
 // Projde definice funkcí a vytvoří vstupní bod programu, který zavolá main.
 static bool codegen_program(Codegen *gen, AstNode *node);
+
 // Vygeneruje definici funkce v cílovém kódu IFJcode26.
 static bool codegen_func_def(Codegen *gen, AstNode *node);
+
 // Vygeneruje předání a inicializaci parametrů funkce.
 static bool codegen_param(Codegen *gen, AstNode *node, int index);
+
 // Vygeneruje instrukce pro návrat z funkce a případnou návratovou hodnotu.
 static bool codegen_return(Codegen *gen, AstNode *node);
+
 // Vygeneruje volání funkce a uloží její návratovou hodnotu do bufferu.
 static bool codegen_func_call(Codegen *gen, AstNode *node, char *result, size_t result_size);
+
+// Uvolní všechny prostředky uložené ve struktuře CodegenDecls.
 static void decls_free(CodegenDecls *decls);
+
+// Zaregistruje deklaraci podle jejího názvu.
 static bool decls_register(CodegenDecls *decls, const char *name, bool *is_new);
+
+// Vrátí prefix proměnné odpovídající aktuálnímu kontextu generování kódu.
 static const char *frame_prefix(const Codegen *gen);
+
+// Vygeneruje kód pro vestavěnou funkci readLine a uloží výsledek do bufferu.
 static bool codegen_builtin_read_line(Codegen *gen, AstNode *node, char *result, size_t size);
+
+// Vygeneruje kód pro vestavěnou funkci readInt a uloží výsledek do bufferu.
 static bool codegen_builtin_read_int(Codegen *gen, AstNode *node, char *result, size_t size);
+
+// Vygeneruje kód pro vestavěnou funkci readDouble a uloží výsledek do bufferu.
 static bool codegen_builtin_read_double(Codegen *gen, AstNode *node, char *result, size_t size);
+
+// Vygeneruje kód pro vestavěnou funkci print.
 static bool codegen_builtin_print(Codegen *gen, AstNode *node, char *result, size_t size);
+
+// Vygeneruje kód pro vestavěnou funkci toString a uloží výsledek do bufferu.
 static bool codegen_builtin_to_str(Codegen *gen, AstNode *node, char *result, size_t size);
+
+// Vygeneruje kód pro vestavěnou funkci toInt a uloží výsledek do bufferu.
 static bool codegen_builtin_to_int(Codegen *gen, AstNode *node, char *result, size_t size);
+
+// Vygeneruje kód pro vestavěnou funkci strLength a uloží výsledek do bufferu.
 static bool codegen_builtin_str_length(Codegen *gen, AstNode *node, char *result, size_t size);
+
+// Vygeneruje kód pro vestavěnou funkci substring a uloží výsledek do bufferu.
 static bool codegen_builtin_sub_str(Codegen *gen, AstNode *node, char *result, size_t size);
+
+// Vygeneruje kód pro vestavěnou funkci ord a uloží výsledek do bufferu.
 static bool codegen_builtin_ord(Codegen *gen, AstNode *node, char *result, size_t size);
+
+// Vygeneruje kód pro vestavěnou funkci chr a uloží výsledek do bufferu.
 static bool codegen_builtin_chr(Codegen *gen, AstNode *node, char *result, size_t size);
+
+// Definuje typ ukazatele na funkci, která slouží jako obsluha generování
 typedef bool (*BuiltinFn)(Codegen *, AstNode *, char *, size_t);
 
+// Uchovává informace o vestavěné funkci: její název, počet argumentů
 typedef struct {
     const char *name;
     int argc;
     BuiltinFn fn;
 } BuiltinInfo;
+
+// Uchovava informace o binarni operaci:typ operace, odpovidajici instrukci a informaci o negaci.
+typedef struct {
+    AstOpType op;
+    const char *instruction;
+    bool negate;
+} BinOpInfo;
+
 // Inicializuje generátor a nastaví výstupní proud.
 void codegen_init(Codegen *gen, FILE *out) {
     if (gen == NULL)
@@ -80,14 +130,18 @@ void codegen_init(Codegen *gen, FILE *out) {
     gen->declarations.count = 0;
     gen->declarations.capacity = 0;
 }
-
+// Ověří, zda se formátování vejde do zadané velikosti bufferu.
 static bool format_ok(size_t size, int n) { return n >= 0 && (size_t)n < size; }
+
 // Vygeneruje hlavičku cílového kódu IFJcode26.
 void codegen_header(Codegen *gen) { fprintf(gen->out, ".IFJcode26\n"); }
+
 // Vytvoří nové jedinečné návěští a vrátí jeho číslo.
 int codegen_new_label(Codegen *gen) { return gen->label_counter++; }
+
 // Vygeneruje instrukci LABEL pro zadané návěští.ы
 void codegen_emit_label(Codegen *gen, int label) { fprintf(gen->out, "LABEL $label%d\n", label); }
+
 // Vytvoří novou dočasnou proměnnou a uloží její název do bufferu.
 int codegen_new_temp(Codegen *gen, char *buffer, size_t size) {
     if (gen == NULL || gen->defs == NULL || buffer == NULL || size == 0)
@@ -149,11 +203,16 @@ bool codegen_generate(Codegen *gen, AstNode *root) {
     return ok;
 }
 
+// Vrati prefix promenne podle aktualniho ramce, ve kterem se generuje kod.
+static const char *frame_prefix(const Codegen *gen) { return gen->in_function ? "LF@" : "GF@"; }
+
 // Bezpečně zkopíruje operand/výsledek do výstupního bufferu.
 static bool write_result(char *result, size_t result_size, const char *value) {
     int n = snprintf(result, result_size, "%s", value);
     return n >= 0 && (size_t)n < result_size;
 }
+
+// Tabulka vestavenych funkci, ktera obsahuje jejich nazvy
 static const BuiltinInfo BUILTINS[] = {
     {"print", 1, codegen_builtin_print},
     {"readLine", 0, codegen_builtin_read_line},
@@ -162,11 +221,12 @@ static const BuiltinInfo BUILTINS[] = {
     {"toStr", 1, codegen_builtin_to_str},
     {"toInt", 1, codegen_builtin_to_int},
     {"strLength", 1, codegen_builtin_str_length},
-    {"subStr", 3, codegen_builtin_sub_str},
+    {"substr", 3, codegen_builtin_sub_str},
     {"ord", 2, codegen_builtin_ord},
     {"chr", 1, codegen_builtin_chr},
 };
 
+// Vyhleda vestavenou funkci podle jejiho nazvu v tabulce BUILTINS.
 static const BuiltinInfo *find_builtin(const char *name) {
     if (name == NULL)
         return NULL;
@@ -177,7 +237,7 @@ static const BuiltinInfo *find_builtin(const char *name) {
     }
     return NULL;
 }
-
+// Vyhleda vestavenou funkci podle jejiho nazvu v tabulce BUILTINS.
 static bool codegen_builtin_arg(Codegen *gen, AstNode *node, int index, char *result,
                                 size_t result_size) {
     if (gen == NULL || node == NULL || index < 0 || index >= node->data.FuncCall.arg_count)
@@ -185,7 +245,7 @@ static bool codegen_builtin_arg(Codegen *gen, AstNode *node, int index, char *re
 
     return codegen_expression(gen, node->data.FuncCall.args[index], result, result_size);
 }
-
+// Zpracuje volani vestavene funkce a deleguje generovani kodu
 static bool codegen_builtin_call(Codegen *gen, AstNode *node, char *result, size_t result_size) {
     if (gen == NULL || gen->out == NULL || node == NULL || node->type != NODE_FUNC_CALL ||
         result == NULL || result_size == 0)
@@ -198,7 +258,8 @@ static bool codegen_builtin_call(Codegen *gen, AstNode *node, char *result, size
 
     return builtin->fn(gen, node, result, result_size);
 }
-
+// Vygeneruje instrukci READ pro zadany typ a nastavi nahradni hodnotu, pokud se vstup nepodarilo
+// nacist.
 static bool codegen_read(Codegen *gen, const char *type, const char *fallback, char *result,
                          size_t result_size) {
     char temp[CODEGEN_TEMP_SIZE];
@@ -320,7 +381,7 @@ static bool codegen_builtin_ord(Codegen *gen, AstNode *node, char *result, size_
     codegen_emit_label(gen, end_label);
     return write_result(result, result_size, temp);
 }
-
+// Vygeneruje kod pro vestavenou funkci subStr, ktera vytvori podretezec mezi indexy start a end.
 static bool codegen_builtin_sub_str(Codegen *gen, AstNode *node, char *result, size_t result_size) {
     char str[CODEGEN_BUFFER_SIZE];
     char start[CODEGEN_TEMP_SIZE];
@@ -508,17 +569,14 @@ bool codegen_escape_string(const char *input, char *output, size_t output_size) 
     output[j] = '\0';
     return true;
 }
-typedef struct {
-    AstOpType op;
-    const char *instruction;
-    bool negate;
-} BinOpInfo;
+
 // Tabulka mapuje operátory AST na instrukce IFJcode26 a případné negování.
 static const BinOpInfo BIN_OPS[] = {
     {OP_ADD, "ADD", false}, {OP_SUB, "SUB", false}, {OP_MUL, "MUL", false}, {OP_DIV, "DIV", false},
     {OP_EQ, "EQ", false},   {OP_NEQ, "EQ", true},   {OP_LT, "LT", false},   {OP_LTE, "GT", true},
     {OP_GT, "GT", false},   {OP_GTE, "LT", true},
 };
+
 // Vyhledá popis instrukce pro daný operátor AST.
 static const BinOpInfo *find_bin_op(AstOpType op) {
     for (size_t i = 0; i < sizeof(BIN_OPS) / sizeof(BIN_OPS[0]); i++) {
@@ -527,6 +585,7 @@ static const BinOpInfo *find_bin_op(AstOpType op) {
     }
     return NULL;
 }
+
 // Vygeneruje unární minus pomocí SUB a dočasné proměnné.
 static bool codegen_unary(Codegen *gen, AstNode *node, char *result, size_t result_size) {
     if (node->data.UnaryOp.op != OP_UNARY_MINUS)
@@ -813,30 +872,7 @@ static bool copy_stream(FILE *src, FILE *dest) {
 
     return !ferror(src);
 }
-// Projde definice funkcí a vytvoří vstupní bod programu, který zavolá main.
-static bool codegen_program(Codegen *gen, AstNode *node) {
-    if (gen == NULL || gen->out == NULL || node == NULL || node->type != NODE_PROGRAM)
-        return false;
-
-    if (fprintf(gen->out, "JUMP $$main\n") < 0)
-        return false;
-
-    for (int i = 0; i < node->data.Program.func_count; i++) {
-        AstNode *func = node->data.Program.functions[i];
-
-        if (func == NULL || func->type != NODE_FUNC_DEF)
-            return false;
-
-        if (!codegen_func_def(gen, func))
-            return false;
-    }
-
-    return fprintf(gen->out, "\nLABEL $$main\n"
-                             "CREATEFRAME\n"
-                             "CALL $func$main\n"
-                             "EXIT int@0\n") >= 0;
-}
-
+// Vygeneruje předání argumentu funkce do lokální proměnné rámce LF.
 static bool codegen_param(Codegen *gen, AstNode *node, int index) {
     if (gen == NULL || gen->out == NULL || node == NULL || node->type != NODE_PARAM ||
         node->data.Param.name == NULL)
@@ -847,7 +883,7 @@ static bool codegen_param(Codegen *gen, AstNode *node, int index) {
 
     return fprintf(gen->out, "MOVE LF@%s LF@%%%d\n", node->data.Param.name, index + 1) >= 0;
 }
-
+// Vygeneruje definici funkce, její parametry, tělo a návratové instrukce.
 static bool codegen_func_def(Codegen *gen, AstNode *node) {
     if (gen == NULL || gen->out == NULL || node == NULL || node->type != NODE_FUNC_DEF ||
         node->data.FuncDef.name == NULL || node->data.FuncDef.body == NULL)
@@ -905,7 +941,7 @@ static bool codegen_func_def(Codegen *gen, AstNode *node) {
 
     return ok;
 }
-
+// Vygeneruje návrat z funkce a případně uloží návratovou hodnotu.
 static bool codegen_return(Codegen *gen, AstNode *node) {
     if (gen == NULL || gen->out == NULL || node == NULL || node->type != NODE_RETURN ||
         !gen->in_function)
@@ -925,7 +961,7 @@ static bool codegen_return(Codegen *gen, AstNode *node) {
 
     return fprintf(gen->out, "POPFRAME\nRETURN\n") >= 0;
 }
-
+// Vygeneruje volání uživatelské nebo vestavěné funkce.
 static bool codegen_func_call(Codegen *gen, AstNode *node, char *result, size_t result_size) {
     if (gen == NULL || gen->out == NULL || node == NULL || node->type != NODE_FUNC_CALL ||
         result == NULL || result_size == 0 || node->data.FuncCall.func_name == NULL)
@@ -936,7 +972,7 @@ static bool codegen_func_call(Codegen *gen, AstNode *node, char *result, size_t 
     if (builtin != NULL)
         return codegen_builtin_call(gen, node, result, result_size);
     int argc = node->data.FuncCall.arg_count;
-    char (*args)[CODEGEN_BUFFER_SIZE] = NULL;
+    char(*args)[CODEGEN_BUFFER_SIZE] = NULL;
     bool ok = true;
 
     if (argc > 0) {
@@ -975,6 +1011,7 @@ static bool codegen_func_call(Codegen *gen, AstNode *node, char *result, size_t 
 
     return write_result(result, result_size, temp);
 }
+// Uvolní paměť všech názvů uložených v registru deklarací.
 static void decls_free(CodegenDecls *decls) {
     if (decls == NULL)
         return;
@@ -987,6 +1024,7 @@ static void decls_free(CodegenDecls *decls) {
     decls->count = 0;
     decls->capacity = 0;
 }
+// Zaregistruje název deklarace a zjistí, zda již byl zaregistrován.
 static bool decls_register(CodegenDecls *decls, const char *name, bool *is_new) {
     for (size_t i = 0; i < decls->count; i++) {
         if (strcmp(decls->names[i], name) == 0) {
@@ -1017,4 +1055,26 @@ static bool decls_register(CodegenDecls *decls, const char *name, bool *is_new) 
     *is_new = true;
     return true;
 }
-static const char *frame_prefix(const Codegen *gen) { return gen->in_function ? "LF@" : "GF@"; }
+// Projde definice funkcí a vytvoří vstupní bod programu, který zavolá main.
+static bool codegen_program(Codegen *gen, AstNode *node) {
+    if (gen == NULL || gen->out == NULL || node == NULL || node->type != NODE_PROGRAM)
+        return false;
+
+    if (fprintf(gen->out, "JUMP $$main\n") < 0)
+        return false;
+
+    for (int i = 0; i < node->data.Program.func_count; i++) {
+        AstNode *func = node->data.Program.functions[i];
+
+        if (func == NULL || func->type != NODE_FUNC_DEF)
+            return false;
+
+        if (!codegen_func_def(gen, func))
+            return false;
+    }
+
+    return fprintf(gen->out, "\nLABEL $$main\n"
+                             "CREATEFRAME\n"
+                             "CALL $func$main\n"
+                             "EXIT int@0\n") >= 0;
+}

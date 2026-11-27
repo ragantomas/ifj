@@ -438,7 +438,7 @@ Token get_next_token(void) {
                         tok.type = TOKEN_NEWLINE;
                         tok.line = current_line - 1;
                         return tok;
-                    } else if (c == '\n') {
+                    } else {
                         check_continuation_indent = true;
                         continuation_spaces = 0;
                         continuation_has_tab = false;

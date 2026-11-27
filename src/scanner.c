@@ -7,6 +7,7 @@
  *   - xnaumem00 (Mariia Naumenko)
  */
 
+// Knihovny
 #include "scanner.h"
 #include <ctype.h>
 #include <stdbool.h>
@@ -18,23 +19,28 @@ static FILE *source = NULL;
 static int current_line = 1;
 
 // Zanoreni zavorek - uvnitr zavorek ignorujeme novy radek a odsazeni
-static int paren_depth = 0;
+static int paren_depth = 0;                    // aktualni hloubka zanoreni
+static bool check_continuation_indent = false; // zda mame kontrolovat odsazeni nasl radku
+static int continuation_spaces = 0;            // počet mezer na zacatku radku
+static bool continuation_has_tab = false;      // je li tabulator
+static bool continuation_after_comment = false;
 
 // Zasobnik pro spravu odsazeni (INDENT a DEDENT)
 #define MAX_INDENTS 128
 static int indents[MAX_INDENTS] = {0};
-static int indent_top = 0;
+static int indent_top = 0; // index vrcholu zasobniku
 static int dedents_to_emit = 0;
 static bool need_indent_check = true;
 static bool at_eof = false;
 
-// Jednoduchy dynamicky string pro akumulaci znaku lexemu
+// Dynamicky retezec kam ukladame nactene znaky
 typedef struct {
     char *buf;
     size_t len;
     size_t cap;
 } StrBuf;
 
+// Funkce pro inicializaci retezce a alokaci pameti
 static bool strbuf_init(StrBuf *sb) {
     sb->cap = 32;
     sb->len = 0;
@@ -44,6 +50,8 @@ static bool strbuf_init(StrBuf *sb) {
     sb->buf[0] = '\0';
     return true;
 }
+
+// Funkce pro pridani znaku na konec retezce
 
 static bool strbuf_append(StrBuf *sb, char c) {
     if (sb->len + 1 >= sb->cap) {
@@ -59,6 +67,7 @@ static bool strbuf_append(StrBuf *sb, char c) {
     return true;
 }
 
+// Uvolneni pameti retezce
 static void strbuf_free(StrBuf *sb) {
     if (sb->buf) {
         free(sb->buf);
@@ -79,18 +88,24 @@ static void error_internal(const char *msg) {
     exit(99);
 }
 
+// Cte znak ze vstupu
 static int read_char(void) { return fgetc(source ? source : stdin); }
 
+// Vraci znak pokud identifikator skoncil
 static void unread_char(int c) {
     if (c != EOF) {
         ungetc(c, source ? source : stdin);
     }
 }
-
+// Nastaveni pocatecniho stavu scanneru
 void scanner_init(FILE *input) {
     source = input;
     current_line = 1;
     paren_depth = 0;
+    check_continuation_indent = false;
+    continuation_spaces = 0;
+    continuation_has_tab = false;
+    continuation_after_comment = false;
     indent_top = 0;
     indents[0] = 0;
     dedents_to_emit = 0;
@@ -98,6 +113,7 @@ void scanner_init(FILE *input) {
     at_eof = false;
 }
 
+// Uvolneni alokovane pameti tokenu
 void token_free(Token *token) {
     if (!token)
         return;
@@ -175,6 +191,7 @@ static TokenType get_keyword_type(const char *s) {
 static bool handle_indentation(Token *tok) {
     int spaces = 0;
     bool after_comment = false;
+    bool has_tab = false;
     while (1) {
         int c;
 
@@ -183,7 +200,8 @@ static bool handle_indentation(Token *tok) {
                 if (!after_comment)
                     spaces++;
             } else if (c == '\t') {
-                error_lex("Tabulator na zacatku radku neni povolen");
+                if (!after_comment)
+                    has_tab = true;
             } else {
                 break;
             }
@@ -216,6 +234,7 @@ static bool handle_indentation(Token *tok) {
             current_line++;
             spaces = 0;
             after_comment = false;
+            has_tab = false;
             continue; // prazdne radky nemeni uroven odsazeni
         }
 
@@ -230,6 +249,7 @@ static bool handle_indentation(Token *tok) {
                     current_line++;
                     spaces = 0;
                     after_comment = false;
+                    has_tab = false;
                 }
                 continue;
             } else if (c2 == '*') {
@@ -259,6 +279,12 @@ static bool handle_indentation(Token *tok) {
                     }
                 }
                 if (had_nl) {
+                    while ((c = read_char()) != EOF && c != '\n') {
+                        if (c != ' ' && c != '\t' && c != '\r') {
+                            error_lex("Viceradkovy komentar - za nim nesmi byt dalsi tokeny");
+                        }
+                    }
+                    unread_char(c);
                     spaces = 0;
                 }
                 after_comment = true;
@@ -268,7 +294,10 @@ static bool handle_indentation(Token *tok) {
             }
         }
 
-        // Prvni platny znak kodu na radku
+        // Prvni platny znak
+        if (has_tab) {
+            error_lex("Tabulator na zacatku radku neni povolen");
+        }
         unread_char(c);
         need_indent_check = false;
 
@@ -304,7 +333,20 @@ static bool handle_indentation(Token *tok) {
         return false;
     }
 }
+static void check_continuation(void) {
+    if (!check_continuation_indent)
+        return;
 
+    if (continuation_has_tab) {
+        error_lex("Tabulator na zacatku radku neni povolen");
+    }
+
+    if (continuation_spaces <= indents[indent_top]) {
+        error_lex("Nedostatecne odsazeni uvnitr zavorek");
+    }
+
+    check_continuation_indent = false;
+}
 Token get_next_token(void) {
     Token tok;
     tok.attr.str_val = NULL;
@@ -343,6 +385,12 @@ Token get_next_token(void) {
 
         // Mezery a tabulatory uvnitr radku ignorujeme
         if (c == ' ' || c == '\t' || c == '\r') {
+            if (check_continuation_indent && !continuation_after_comment) {
+                if (c == ' ')
+                    continuation_spaces++;
+                else if (c == '\t')
+                    continuation_has_tab = true;
+            }
             continue;
         }
 
@@ -351,6 +399,10 @@ Token get_next_token(void) {
             current_line++;
             // Uvnitr zavorek je LF jen bily znak, nerozdeluje prikazy
             if (paren_depth > 0) {
+                check_continuation_indent = true;
+                continuation_spaces = 0;
+                continuation_has_tab = false;
+                continuation_after_comment = false;
                 continue;
             }
             need_indent_check = true;
@@ -386,11 +438,20 @@ Token get_next_token(void) {
                         tok.type = TOKEN_NEWLINE;
                         tok.line = current_line - 1;
                         return tok;
+                    } else {
+                        check_continuation_indent = true;
+                        continuation_spaces = 0;
+                        continuation_has_tab = false;
+                        continuation_after_comment = false;
                     }
                 }
                 continue;
             } else if (next == '*') {
                 // Blokovy komentar s vnorenim
+                if (check_continuation_indent) {
+                    continuation_after_comment = true;
+                }
+
                 int depth = 1;
                 bool had_nl = false;
                 while (depth > 0) {
@@ -416,29 +477,39 @@ Token get_next_token(void) {
                 }
 
                 // Pokud viceradkovy komentar skoncil, musi nasledovat konec radku
-                if (had_nl && paren_depth == 0) {
+                if (had_nl) {
                     while ((c = read_char()) != EOF && c != '\n') {
                         if (c != ' ' && c != '\t' && c != '\r') {
                             error_lex("Za viceradkovym blokovym komentarem nesmi byt na stejnem "
                                       "radku dalsi tokeny");
                         }
                     }
+
                     if (c == '\n')
                         current_line++;
-                    need_indent_check = true;
-                    tok.type = TOKEN_NEWLINE;
-                    tok.line = current_line - 1;
-                    return tok;
+
+                    if (paren_depth == 0) {
+                        need_indent_check = true;
+                        tok.type = TOKEN_NEWLINE;
+                        tok.line = current_line - 1;
+                        return tok;
+                    } else if (c == '\n') {
+                        check_continuation_indent = true;
+                        continuation_spaces = 0;
+                        continuation_has_tab = false;
+                        continuation_after_comment = false;
+                    }
                 }
                 continue;
             } else {
+                check_continuation();
                 unread_char(next);
                 tok.type = TOKEN_DIV;
                 tok.line = current_line;
                 return tok;
             }
         }
-
+        check_continuation();
         // Retezcove literaly
         if (c == '"') {
             StrBuf sb;
@@ -535,10 +606,6 @@ Token get_next_token(void) {
             if (c != '.') {
                 while ((c = read_char()) != EOF) {
                     if (isdigit(c)) {
-                        if (starts_with_zero && sb.len == 1) {
-                            strbuf_free(&sb);
-                            error_lex("Nenulovy int nesmi zacinat nulou");
-                        }
                         strbuf_append(&sb, (char)c);
                         prev = (char)c;
                     } else if (c == '_') {
@@ -635,12 +702,18 @@ Token get_next_token(void) {
                 }
             }
 
-            // Volitelna pripona 'd' nebo 'D'
-            if (c == 'd' || c == 'D') {
-                is_double = true;
-            } else {
-                unread_char(c);
+            // 'd' nebo 'D'
+            if (is_double && (c == 'd' || c == 'D')) {
+                c = read_char();
             }
+
+            // Znak za ciselnym literalem
+            if (isalnum(c) || c == '_') {
+                strbuf_free(&sb);
+                error_lex("Neplatny znak za ciselnym literalem");
+            }
+
+            unread_char(c);
 
             tok.line = current_line;
             if (is_double || has_exp) {
@@ -648,6 +721,10 @@ Token get_next_token(void) {
                 tok.attr.double_val = strtod(sb.buf, NULL);
             } else {
                 tok.type = TOKEN_INT_LITERAL;
+                if (starts_with_zero && sb.len > 1) {
+                    strbuf_free(&sb);
+                    error_lex("Nenulovy int nesmi zacinat nulou");
+                }
                 tok.attr.int_val = strtoll(sb.buf, NULL, 10);
             }
 
@@ -803,9 +880,17 @@ Token get_next_token(void) {
         case ';':
             tok.type = TOKEN_SEMICOLON;
             return tok;
-        case '@':
+        case '@': {
+            int next = read_char();
+
+            if (next != 'm') {
+                error_lex("Neplatny zapis anotace @main");
+            }
+
+            unread_char(next);
             tok.type = TOKEN_AT;
             return tok;
+        }
         default: {
             char err[64];
             snprintf(err, sizeof(err), "Nepovoleny znak na vstupu: '%c' (ASCII %d)", c, c);
@@ -814,7 +899,7 @@ Token get_next_token(void) {
         }
     }
 }
-
+// Prevod typu tokenu na text pro vypis
 const char *token_type_to_string(TokenType type) {
     switch (type) {
     case TOKEN_EOF:

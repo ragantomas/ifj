@@ -11,8 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Výpočet indexu hashtable pomocou algoritmu DJB2
-int symtable_hash(const char *key, int capacity) {
+// Výpočet indexu v hash tabuľke pomocou algoritmu DJB2 (počiatočná hodnota 5381, násobenie 33)
+static int symtable_hash(const char *key, int capacity) {
     unsigned long hash = 5381;
     int c;
 
@@ -41,6 +41,9 @@ bool symtable_init(Symtable *table, int capacity) {
                 table->items[i].key = NULL;
                 table->items[i].parameter_types = NULL;
                 table->items[i].parameter_count = 0;
+                table->items[i].kind = KIND_VARIABLE;
+                table->items[i].data_type = TYPE_UNKNOWN;
+                table->items[i].is_editable = false;
             }
 
             return true;
@@ -48,7 +51,7 @@ bool symtable_init(Symtable *table, int capacity) {
     }
 }
 
-// Uvoľnenie vš. kľúčov, parametrov a poľa tabuľky
+// Uvoľnenie všetkých kľúčov, parametrov a poľa tabuľky
 void symtable_free(Symtable *table) {
     if (table == NULL || table->items == NULL) {
         return;
@@ -70,7 +73,8 @@ void symtable_free(Symtable *table) {
     }
 }
 
-// Vyhľadávanie položky v tabuľke podľa kľúča
+// Vyhľadávanie položky lineárnym skúmaním (STATE_DELETED sa preskakuje, STATE_EMPTY hľadanie
+// ukončí)
 SymtableItem *symtable_search(Symtable *table, const char *key) {
     if (table == NULL || table->items == NULL || key == NULL) {
         return NULL;
@@ -95,7 +99,9 @@ SymtableItem *symtable_search(Symtable *table, const char *key) {
     return NULL;
 }
 
-// Vloženie nového symbolu do tabuľky/ vrátenie existujúceho ak sa kľúče zhodujú
+// Vloženie nového symbolu alebo vrátenie existujúceho pri zhode kľúča
+// Prvý nájdený STATE_DELETED slot sa zapamätá, ale hľadanie pokračuje po STATE_EMPTY kvôli
+// duplicitám
 SymtableItem *symtable_insert(Symtable *table, const char *key) {
     if (table == NULL || table->items == NULL || key == NULL) {
         return NULL;
@@ -137,6 +143,9 @@ SymtableItem *symtable_insert(Symtable *table, const char *key) {
         table->items[insert_index].state = STATE_OCCUPIED;
         table->items[insert_index].parameter_types = NULL;
         table->items[insert_index].parameter_count = 0;
+        table->items[insert_index].kind = KIND_VARIABLE;
+        table->items[insert_index].data_type = TYPE_UNKNOWN;
+        table->items[insert_index].is_editable = false;
         table->count++;
 
         return &table->items[insert_index];

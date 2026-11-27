@@ -842,6 +842,7 @@ Token get_next_token(void) {
             }
             unread_char(next);
             error_lex("Neplatny znak '&' (ocekavano '&&')");
+            break;
         }
         case '|': {
             int next = read_char();

@@ -1,2 +1,32 @@
 \section{Generace kódů}
+\subsection{Struktura modulu}
+
+Generátor je založen na struktuře Codegen, která uchovává výstupní proudy, čítače a aktuální kontext generování.
+
+\begin{itemize}
+    \item Výstupní proudy: Deklarace proměnných pomocí instrukce DEFVAR se ukládají do proudu defs, zatímco ostatní instrukce do proudu code. Ukazatel out určuje aktuální výstupní proud. Po dokončení generování jsou oba proudy spojeny za hlavičku .IFJcode26.
+
+    
+    \item
+    Čítače a kontext: Čítače label\_counter a temp\_counter se používají k vytváření unikátních návěští a dočasných proměnných. Příznak in\_function určuje rámec, který se má použít (GF@ nebo LF@), a struktura CodegenDecls eviduje deklarované proměnné.
+    
+    \item 
+    Generování funkcí: Při kompilaci funkce se ve funkci codegen\_func\_def() vytvářejí samostatné proudy pro deklarace a instrukce a nová tabulka evidence deklarací. Kontext předchozí generace se ukládá a po dokončení funkce obnoví.
+    
+    \item 
+    Operátory: Tabulka BIN\_OPS obsahuje mapování binárních operátorů AST na instrukce cílového kódu. Struktura BinOpInfo také ukládá informace o jakékoli negaci výsledku.
+\end{itemize}
+
+\subsection{Generování instrukcí}
+
+Generování cílového kódu zahajuje funkce codegen\_generate(), která zpracovává AST prostřednictvím codegen\_program() a dalších pomocných funkcí podle typu uzlu. Výrazy zpracovává funkce codegen\_expression(), která rekurzivně vyhodnocuje jednotlivé části výrazu a vrací výsledný operand. Výsledky mohou být reprezentovány konstantami (int@..., float@..., bool@..., string@...) nebo dočasnými proměnnými (\$tmp0, \$tmp1, …).
+Deklarace a přiřazení proměnných jsou zpracovávány funkcemi codegen\_var\_decl() a codegen\_assign().
+
+Dočasné proměnné jsou vytvářeny pomocí codegen\_new\_temp() a jejich deklarace jsou ukládány do samostatného proudu. Evidence deklarací zároveň zabraňuje opakovanému generování instrukce DEFVAR pro stejnou proměnnou.
+
+Řídicí struktury jsou generovány pomocí návěští a instrukcí skoku. Funkce codegen\_if() zajišťuje překlad podmíněných příkazů a codegen\_while() zpracovává cyklus. Návěští se vytvářejí pomocí čítače a instrukcí LABEL, JUMPIFEQ a JUMP.
+
+Překlad funkcí zajišťují funkce codegen\_func\_def() a codegen\_func\_call(). Po definování funkce se vygeneruje její návěští, rámec, parametry a tělo.
+Parametry jsou předávány prostřednictvím pozic v lokálním rámci, například LF@\%1 a LF@\%2, a následně jsou zpracovány funkcí codegen\_param().Při volání se argumenty připraví uvnitř funkce a poté se provede instrukce CALL. Návratová hodnota se předává přes proměnnou
+LF@\%retval
 
